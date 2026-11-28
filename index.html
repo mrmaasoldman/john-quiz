@@ -2483,6 +2483,7 @@ let wantSongs=false; try{ if(!EMBEDDED&&localStorage.getItem(K+'where')==='"song
 let songsFrame=null;
 function openSongsFrame(){ if(EMBEDDED){ try{ parent.postMessage({jq:'songs'},'*'); }catch(e){} return; }
   if(!songsFrame){ songsFrame=document.createElement('iframe'); songsFrame.id='songsframe'; songsFrame.className='appframe'; songsFrame.setAttribute('allow','autoplay; fullscreen'); songsFrame.title='John Songs'; songsFrame.src='songs/'; document.body.append(songsFrame); }
+  try{ scrTick(); scrFlush(); if(me&&U) save(); }catch(e){}
   songsFrame.classList.add('on'); document.documentElement.classList.add('inframe'); try{ localStorage.setItem(K+'where','"songs"'); }catch(e){} }
 function closeSongsFrame(){ if(songsFrame) songsFrame.classList.remove('on'); document.documentElement.classList.remove('inframe'); try{ localStorage.setItem(K+'where','"quiz"'); }catch(e){} if(typeof absorbSongXP==='function') try{ absorbSongXP(); }catch(e){} }
 function sendInsets(){ if(!songsFrame||!songsFrame.contentWindow) return; const probe=document.createElement('div'); probe.style.cssText='position:fixed;top:0;left:0;width:0;height:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);visibility:hidden'; document.body.append(probe); const cs=getComputedStyle(probe);
@@ -3642,8 +3643,11 @@ function meterColor(p){return p>=85?'var(--good)':p>=65?'var(--warn)':'var(--bad
    Each device keeps its own tally inside the profile's u.ss, next to the song listening, so every device and the cloud save add up to the same total. ---------- */
 const QDEV=(()=>{ let d=lsGet('dev',null); if(!d){ d=Date.now().toString(36)+Math.random().toString(36).slice(2,8); lsSet('dev',d); } return d; })();
 const SCRQ={act:Date.now(),t0:performance.now(),day:{},n:0};
+// is this page the one on screen? (not covered by the other app's frame, and not a hidden frame itself)
+function appOnTop(){ try{ const fe=window.frameElement; if(fe&&!fe.classList.contains('on')) return false; }catch(e){} return !document.querySelector('.appframe.on'); }
+
 ['pointerdown','pointermove','keydown','wheel','touchstart','scroll'].forEach(ev=>addEventListener(ev,()=>{ SCRQ.act=Date.now(); },{passive:true,capture:true}));
-function scrTick(){ const now=performance.now(), d=(now-SCRQ.t0)/1000; SCRQ.t0=now; if(!U||!me||document.hidden||!(d>0)||d>5) return; if(Date.now()-SCRQ.act>120000) return;
+function scrTick(){ const now=performance.now(), d=(now-SCRQ.t0)/1000; SCRQ.t0=now; if(!U||!me||!appOnTop()){ if(SCRQ.n&&U&&me){ scrFlush(); save(); } return; } if(document.hidden||!(d>0)||d>5) return; if(Date.now()-SCRQ.act>120000) return;
   const k=dayKey(); SCRQ.day[k]=(SCRQ.day[k]||0)+d; if(++SCRQ.n>=30) scrFlush(); }
 setInterval(scrTick,1000);
 function scrFlush(){ SCRQ.n=0; const add=SCRQ.day; SCRQ.day={}; if(!U||!me) return; let tot=0; for(const k in add) tot+=add[k]; if(tot<0.05) return;
