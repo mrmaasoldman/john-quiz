@@ -727,7 +727,7 @@ body.npopen .toast{bottom:calc(150px + var(--sab));z-index:50}
 .st-pod .p1 .cv img{box-shadow:0 0 0 3px #ffcc4d,0 16px 32px -12px rgba(255,170,40,.6)}
 .st-pod .md{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:900;color:#3a2a00;background:radial-gradient(circle at 35% 30%,#fff8,transparent 55%),var(--m);box-shadow:0 3px 8px rgba(0,0,0,.35),inset 0 -2px 0 rgba(0,0,0,.15)}
 .st-pod .p1 .md{width:32px;height:32px;bottom:-14px;font-size:15px}
-.st-pod .p1 .cv::before{content:"👑";position:absolute;top:-22px;left:50%;transform:translateX(-50%) rotate(-8deg);font-size:24px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35));z-index:1}
+.st-pod .p1 .cv::before{content:"";width:26px;height:26px;background:#ffcc4d;-webkit-mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBkPSJNMi41IDdsNSA0IDQuNS03IDQuNSA3IDUtNC0yIDExaC0xNXpNMTAuNCAxMy41YTEuNiAxLjYgMCAxIDAgMy4yIDBhMS42IDEuNiAwIDEgMCAtMy4yIDB6Ii8+PHBhdGggZmlsbC1ydWxlPSJub256ZXJvIiBkPSJNNC41IDE5LjVoMTV2Mi4yaC0xNXoiLz48L3N2Zz4=) center/contain no-repeat;mask:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBkPSJNMi41IDdsNSA0IDQuNS03IDQuNSA3IDUtNC0yIDExaC0xNXpNMTAuNCAxMy41YTEuNiAxLjYgMCAxIDAgMy4yIDBhMS42IDEuNiAwIDEgMCAtMy4yIDB6Ii8+PHBhdGggZmlsbC1ydWxlPSJub256ZXJvIiBkPSJNNC41IDE5LjVoMTV2Mi4yaC0xNXoiLz48L3N2Zz4=) center/contain no-repeat;position:absolute;top:-22px;left:50%;transform:translateX(-50%) rotate(-8deg);font-size:24px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35));z-index:1}
 .st-pod .pc b{font-size:13.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:4px}
 .st-pod .pc small{font-size:11.5px;color:var(--sub);font-weight:600;white-space:nowrap}
 .st-pod .p1{padding-top:18px}
@@ -1932,15 +1932,15 @@ const rgba=(h,a)=>{ const c=hx(h); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; 
 const SKIN_VARS=['--bg','--fg','--sub','--accent','--tint','--sig','--sig1','--sig2','--sig3','--wash1','--wash2','--wash3','--serif','--thumb','--c1','--c2','--c3'];
 
 // what each theme adds on top of its colors: little drifting things, a background pattern, how they move, and the shape of covers
-const QDET={overworld:['🌼🌱🦋☁️','dots','float','pixel'],candy:['🍬🍭☁️💗','dots','fall','round'],dungeon:['🗝️🕯️🛡️💎','bricks','float','pixel'],brick:['🧱⭐🍄🪙','bricks','rise','pixel'],
- rose:['🌹🌸🍃','dots','fall','round'],robot:['🤖⚙️🔩💡','grid','float','pixel'],space:['🪐⭐🚀☄️','stars','drift','round'],castle:['🏰⚔️👑🕯️','bricks','float','pixel'],
- pocket:['🎮🕹️👾','grid','float','pixel'],hedgehog:['💍⚡💨','checks','drift','round'],fairy:['✨🧚🦋🌙','stars','twinkle','round'],galaxy:['🚀👾⭐','stars','fall','pixel'],
- maze:['👻🍒🟡','dots','drift','pixel'],blocks:['🟥🟦🟨🟩','grid','fall','pixel'],volcano:['🌋🔥💎','waves','rise','pixel'],ice:['❄️🧊💎','diamonds','fall','round'],
- arena:['🥊⚡🏆','stripes','float','pixel'],dino:['🦕🦖🌿🥚','dots','float','round'],ocean:['🐠🫧🐚🐙','waves','rise','round'],pizza:['🍕🍅🧀🌿','checks','fall','round'],
- comic:['💥⭐💬','halftone','float','round'],farm:['🐄🌾🚜🐔','stripes','float','round'],stadium:['⚽🏀🏈🏆','stripes','float','round'],elements:['🔥💧🌪️🪨','waves','rise','round'],
- camp:['🏕️🔥🌲⭐','stars','twinkle','round'],groovy:['✌️🌼🌈☮️','waves','float','round'],build:['🚧🔨🧱⚠️','hazard','float','pixel'],harvest:['🍂🍁🦃🌽','dots','fall','round'],
- winter:['❄️⛄🎄','stars','fall','round'],race:['🏁🏎️💨','checks','drift','pixel'],legend:['👑⚔️✨🏆','diamonds','twinkle','pixel'],
- aurora:['🌌⭐🌲','stars','drift','round'],royal:['💎👑✨','diamonds','twinkle','round'],blossom:['🌸🌸🍃','dots','fall','round'],neon:['🌃💜⚡','grid','fall','round'],temple:['🏛️🫒✨','bricks','float','round'],glory:['👑✨🌟','stars','rise','round']};
+const QDET={overworld:['','dots','float','pixel'],candy:['','dots','fall','round'],dungeon:['','bricks','float','pixel'],brick:['','bricks','rise','pixel'],
+ rose:['','dots','fall','round'],robot:['','grid','float','pixel'],space:['','stars','drift','round'],castle:['','bricks','float','pixel'],
+ pocket:['','grid','float','pixel'],hedgehog:['','checks','drift','round'],fairy:['','stars','twinkle','round'],galaxy:['','stars','fall','pixel'],
+ maze:['','dots','drift','pixel'],blocks:['','grid','fall','pixel'],volcano:['','waves','rise','pixel'],ice:['','diamonds','fall','round'],
+ arena:['','stripes','float','pixel'],dino:['','dots','float','round'],ocean:['','waves','rise','round'],pizza:['','checks','fall','round'],
+ comic:['','halftone','float','round'],farm:['','stripes','float','round'],stadium:['','stripes','float','round'],elements:['','waves','rise','round'],
+ camp:['','stars','twinkle','round'],groovy:['','waves','float','round'],build:['','hazard','float','pixel'],harvest:['','dots','fall','round'],
+ winter:['','stars','fall','round'],race:['','checks','drift','pixel'],legend:['','diamonds','twinkle','pixel'],
+ aurora:['','stars','drift','round'],royal:['','diamonds','twinkle','round'],blossom:['','dots','fall','round'],neon:['','grid','fall','round'],temple:['','bricks','float','round'],glory:['','stars','rise','round']};
 function skinPattern(kind,c1,c2,dark){ const a=dark?.16:.2, b=dark?.1:.13, A=rgba(c1,a), B=rgba(c2,b);
   switch(kind){
     case 'grid': return [`linear-gradient(${A} 1px,transparent 1px),linear-gradient(90deg,${A} 1px,transparent 1px)`,'26px 26px'];
