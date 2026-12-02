@@ -4075,6 +4075,9 @@ function seatOf(pid){ return Object.keys(CO.seats.map).find(k=>CO.seats.map[k]==
 function seatName(pid){ const p=(CO.roster.find(r=>r.id===pid))||(CO.match&&CO.match.players[pid]); return p?p.name:''; }
 function seatOpenPad(raw,k){ const [s,b]=k.split(':').map(Number); return (((raw[s]^CO.seats.sit[s])>>b)&1)===1; } // pad not pressed
 function seatIsUp(k){ return !!SEAT.raw&&!!CO.seats.map[k]&&seatOpenPad(SEAT.raw,k); }
+// a quizzer who quizzed out or errored out may stand up or leave the seat; that is not a jump
+function seatIsOut(k){ const M=CO.match, id=CO.seats.map[k], p=M&&!M.done&&id&&M.players[id]; return !!(p&&p.out); }
+function seatPrune(){ SEAT.up=SEAT.up.filter(k=>!seatIsOut(k)); }
 function seatCanAnswer(M,id){ const p=M.players[id]; if(!p||p.out||!M.cur||M.cur.closed) return false; if(M.cur.tried&&M.cur.tried[id]) return false;
   if(M.gc&&M.gc.half==='ot'&&M.gc.otTeams&&!M.gc.otTeams.includes(coTeamKey(p))) return false; return true; }
 function seatOnReport(bytes){
@@ -4083,8 +4086,8 @@ function seatOnReport(bytes){
   // pads that just let go (someone got up), on any seat
   const rose=[]; if(prev) for(let s=0;s<3;s++) for(let b=0;b<5;b++){ const k=seatKey(s,b); if(seatOpenPad(bytes,k)&&!seatOpenPad(prev,k)) rose.push(k); }
   // only a real release (pressed -> let go) counts as buzzing in; keep the order they let go in
-  const fresh=rose.filter(k=>CO.seats.map[k]&&!SEAT.up.includes(k));
-  SEAT.up=SEAT.up.filter(k=>seatIsUp(k)).concat(fresh);
+  const fresh=rose.filter(k=>CO.seats.map[k]&&!SEAT.up.includes(k)&&!seatIsOut(k));
+  SEAT.up=SEAT.up.filter(k=>seatIsUp(k)&&!seatIsOut(k)).concat(fresh);
   if(SEAT.claim&&rose.length) seatClaim(rose[0]);
   else if(fresh.length) seatJumped(fresh);
   else if(rose.length&&!CO.seats.map[rose[0]]&&CO.match&&!CO.match.done){ SEAT.msg=seatLabel(rose[0])+' buzzed in, but no quizzer is set to that seat.'; }
@@ -4100,8 +4103,9 @@ function seatJumped(fresh){
 }
 // light up seats without rebuilding the page
 function seatPaint(){
+  seatPrune();
   document.querySelectorAll('[data-seatk]').forEach(el=>{ const k=el.dataset.seatk, i=SEAT.up.indexOf(k), open=!!SEAT.raw&&seatOpenPad(SEAT.raw,k);
-    el.classList.toggle('up',i>=0); el.classList.toggle('sat',!!SEAT.raw&&!open); const o=el.querySelector('.cs-ord'); if(o) o.textContent=i>=0?(i+1):''; const st=el.querySelector('.cs-st'); if(st) st.textContent=!SEAT.raw?'':open?(CO.seats.map[k]?'up':'empty'):'sitting'; });
+    el.classList.toggle('up',i>=0); el.classList.toggle('sat',!!SEAT.raw&&!open); const o=el.querySelector('.cs-ord'); if(o) o.textContent=i>=0?(i+1):''; const st=el.querySelector('.cs-st'); if(st) st.textContent=!SEAT.raw?'':open?(CO.seats.map[k]?(seatIsOut(k)?'out':'up'):'empty'):'sitting'; });
   document.querySelectorAll('[data-seatp]').forEach(el=>{ const k=seatOf(el.dataset.seatp), i=k?SEAT.up.indexOf(k):-1; el.hidden=i<0; el.textContent=i<0?'':(i===0?'1st':i===1?'2nd':i===2?'3rd':(i+1)+'th'); el.classList.toggle('first',i===0); });
   const m=document.getElementById('csmsg'); if(m){ m.textContent=SEAT.msg||''; m.hidden=!SEAT.msg; }
 }
@@ -4125,7 +4129,7 @@ if(SEAT_HID){
 function seatOn(){ return !!(SEAT.dev||SEAT.sim); }
 function seatBadge(id){ return seatOn()&&seatOf(id)?`<b class="cs-light" data-seatp="${id}" hidden></b>`:''; }
 function seatChip(){ if(!seatOn()) return ''; return `<span class="cs-chip" title="Seat box connected"><i></i>Seats</span>`; }
-function seatPanel(){
+function seatPanel(){ seatPrune();
   const on=seatOn(), ros=CO.roster;
   let body='';
   if(!SEAT_HID&&!SEAT.sim){ body=`<p class="hint">Jump seats work in <b>Chrome or Edge on a computer</b> with the seat box plugged in by USB.${/claude/.test(location.hostname)||window.top!==window?` This preview can't reach USB devices, so open the web version: <a href="${SEAT_WEB}" target="_blank" rel="noopener">${SEAT_WEB.replace('https://','')}</a>`:''}</p>`; }
