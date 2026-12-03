@@ -484,6 +484,15 @@ textarea#cores{border:1px solid var(--line2);border-radius:8px;padding:10px;back
 .co-prow.bench .co-pname>span,.co-prow.bench .co-pscore{opacity:.5}
 .cs-bench{background:var(--sunk);color:var(--muted)}
 
+
+/* Fix scores mode */
+.co-fixon{outline:2px dashed var(--gold,#c90);outline-offset:-2px}
+.co-fixrow{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px;padding:6px 8px;border:1px dashed currentColor;border-radius:8px;font-size:.85em}
+.co-fixrow>span{opacity:.75;margin-left:6px}.co-fixrow>span:first-child{margin-left:0}
+.co-fixrow.team{margin:0 0 8px}
+.co-fixb{font:inherit;font-weight:700;min-width:44px;min-height:34px;padding:4px 10px;border:1.5px solid currentColor;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+.co-fixb:hover{background:rgba(127,127,127,.15)}
+.co-fixnote{margin:0;font-size:.9em}
 </style>
 </head>
 <body>
@@ -1058,6 +1067,26 @@ function parseRange(str,versesOf=c=>qVerses[c]){
 const COACH_ON=true, COACH_ONLY=!!window.COACH_ONLY, COACH_GUEST=!!(window.COACH_BETA||window.COACH_ONLY);
 let CO=Object.assign({on:!!window.COACH_BETA,roster:[],w:{},rules:{mode:'bqf',pts:20,qout:4,eout:3,pen:0,rebound:false,repeat:false,count:20,quotes:true,clock:true,mix:'random'},show:{ans:true,verse:true,ctx:false},match:null},COACH_ON?lsGet('coach',{}):{});
 let coSel=null, coClock=null, coTick=null, coFlash=null, coFx=null, coFresh=false;
+// "Fix scores": the coach can correct points, right/wrong counts and who is out by hand.
+// Every fix goes in the log and can be undone like a ruling.
+let coFix=false;
+function coFixDo(M,ds){ const id=ds.id, f=ds.f, d=+ds.d||0; let note='', pts=0, who=null;
+  const snap=JSON.stringify({players:M.players,teams:M.teams,cur:M.cur,log:M.log.length,n:M.n});
+  if(f==='team'){ const p=Object.values(M.players).find(x=>coTeamKey(x)===id), t=p&&coTeam(M,p); if(!t) return;
+    t.adj=(t.adj||0)+d; pts=d; note=`Fixed ${t.name}'s team points ${d>0?'+':'−'}${Math.abs(d)}`; }
+  else { const p=M.players[id]; if(!p) return; who=id;
+    if(f==='score'){ p.score+=d; pts=d; note=`Fixed points ${d>0?'+':'−'}${Math.abs(d)}`; }
+    else if(f==='correct'){ if(p.correct+d<0) return; p.correct+=d; note=`Fixed right answers to ${p.correct}`; }
+    else if(f==='errors'){ if(p.errors+d<0) return; p.errors+=d; note=`Fixed wrong answers to ${p.errors}`; }
+    else if(f==='in'){ if(!p.out) return; p.out=null; note='Put back in the game'; }
+    else return; }
+  M.undo.push(snap); if(M.undo.length>60) M.undo.shift();
+  M.log.push({n:M.n,qid:null,pid:who,type:'edit',pts,note}); coFlash={kind:'',text:(who?M.players[who].name+': ':'')+note+'.'}; coSave(); renderKeep(); }
+const coFixBtn=(id,f,d,label)=>`<button class="co-fixb" data-co="fix" data-id="${esc(id)}" data-f="${f}" data-d="${d}">${label}</button>`;
+function coFixRow(M,id){ const p=M.players[id]; return `<div class="co-fixrow"><span>Points</span>${coFixBtn(id,'score',-10,'−10')}${coFixBtn(id,'score',10,'+10')}<span>✓ right</span>${coFixBtn(id,'correct',-1,'−1')}${coFixBtn(id,'correct',1,'+1')}<span>✗ wrong</span>${coFixBtn(id,'errors',-1,'−1')}${coFixBtn(id,'errors',1,'+1')}${p.out?coFixBtn(id,'in',0,'Put back in'):''}</div>`; }
+function coFixTeam(M,g){ if(!coFix||g.key==='~') return ''; const t=M.teams[g.key];
+  return `<div class="co-fixrow team"><span>Team points${t&&t.adj?` (fixed ${t.adj>0?'+':'−'}${Math.abs(t.adj)})`:''}</span>${coFixBtn(g.key,'team',-10,'−10')}${coFixBtn(g.key,'team',10,'+10')}</div>`; }
+
 if(CO.rules.quotes===undefined) CO.rules.quotes=true; if(!CO.rules.mix) CO.rules.mix='random'; if(CO.rules.clock===undefined) CO.rules.clock=true;
 const coSave=()=>lsSet('coach',CO);
 const coTeamKey=p=>(p.team||'').trim().toLowerCase();
@@ -1141,7 +1170,7 @@ function coKeepAwake(){ const M=CO.match, want=!!(M&&!M.done&&CO.on&&document.vi
     else if(!want&&coWake){ coWake.release().catch(()=>{}); coWake=null; } }catch(e){} }
 document.addEventListener('visibilitychange',()=>{ try{ coKeepAwake(); }catch(e){} });
 function coGameRun(){ if(!coGT) coGT=setInterval(coGameTick,250); }
-function coTotals(M){ return coGroups(Object.keys(M.players),id=>M.players[id]).filter(g=>g.key!=='~').map(g=>{ const t=M.teams[g.key]; return {key:g.key,name:g.name,total:g.list.reduce((a,id)=>a+M.players[id].score,0)+(t?t.bonus-t.ded:0)}; }); }
+function coTotals(M){ return coGroups(Object.keys(M.players),id=>M.players[id]).filter(g=>g.key!=='~').map(g=>{ const t=M.teams[g.key]; return {key:g.key,name:g.name,total:g.list.reduce((a,id)=>a+M.players[id].score,0)+(t?t.bonus-t.ded+(t.adj||0):0)}; }); }
 function coTiedTeams(M){ const T=coTotals(M), keys=new Set(); T.forEach(a=>T.forEach(b=>{ if(a!==b&&a.total===b.total){ keys.add(a.key); keys.add(b.key); } })); return [...keys]; }
 // a half (or overtime) has run out and its last question is done
 function coPeriodEnd(M){ const g=M.gc; M.cur=null; g.expired=false;
@@ -1156,7 +1185,7 @@ function coStart(){ const pool=coPool(); if(!CO.roster.length||!Object.keys(pool
   const R=coRules(), timed=R.bqf&&R.clock;
   CO.match={players,teams:{},used:{},usedV:{},mix:CO.rules.mix==='custom'?'custom':'random',pool,log:[],undo:[],n:0,cur:null,done:false,total:timed?0:(+CO.rules.count||0),rules:R,label:'John '+rangeLabel(U.sel),gc:timed?{half:1,left:CO_HALF,t:Date.now(),run:true,phase:'play',ot:0}:null}; coNext(true); if(timed) coGameRun(); }
 function coNext(first){ const M=CO.match; if(!M) return; if(M.cur&&!M.cur.closed&&!first) M.log.push({n:M.n,qid:M.cur.qid,quote:M.cur.quote||null,pid:null,type:'none',pts:0,note:'No question (nobody answered)'});
-  M.undo=[]; coSel=null; coStopClock(); coSetPause(M,false);
+  M.undo=[]; coSel=null; coFix=false; coStopClock(); coSetPause(M,false);
   if(M.gc&&M.gc.expired&&!first){ if(coPeriodEnd(M)){ coSave(); render(); scrollTo(0,0); try{ sfx('chime'); }catch(e){} return; } M.done=true; M.cur=null; coSave(); render(); scrollTo(0,0); coFinale(); return; }
   if((M.total&&M.n>=M.total)||!Object.values(M.players).some(p=>!p.out)){ M.done=true; M.cur=null; coSave(); render(); scrollTo(0,0); coFinale(); return; }
   coFlash=null; M.n++; M.cur=coNewQ(M); coSave(); coFresh=true; render(); coFresh=false; scrollTo(0,0); coKeepAwake(); try{ sfx('tick'); }catch(e){} }
@@ -1207,25 +1236,25 @@ function coachSetupPanels(){ const by=coPool(), chs=coChapters(by), nq=chs.reduc
       ${CO.roster.length?'<div class="opt"><span class="label">Quizzers</span><button class="x" data-co="clear">Remove everyone</button></div>':''}
       </div></details>`; }
 function coSheet(M,liveSheet){ const R=M.rules; let num=0; const groups=coGroups(Object.keys(M.players),id=>M.players[id]);
-  const best=Math.max(0,...Object.values(M.players).map(p=>p.score)), totals=groups.map(g=>{ const t=M.teams[g.key]; return g.list.reduce((a,id)=>a+M.players[id].score,0)+(t?t.bonus-t.ded:0); }), bestT=Math.max(0,...totals), teamsN=groups.filter(g=>g.key!=='~').length;
+  const best=Math.max(0,...Object.values(M.players).map(p=>p.score)), totals=groups.map(g=>{ const t=M.teams[g.key]; return g.list.reduce((a,id)=>a+M.players[id].score,0)+(t?t.bonus-t.ded+(t.adj||0):0); }), bestT=Math.max(0,...totals), teamsN=groups.filter(g=>g.key!=='~').length;
   return groups.map((g,gi)=>{ const t=M.teams[g.key], total=totals[gi], lead=teamsN>1&&g.key!=='~'&&total>0&&total===bestT&&totals.filter(x=>x===bestT).length===1;
-    return `<div class="panel co-tcard ${lead?'lead':''}" style="--tc:${CO_HUES[gi%CO_HUES.length]}"><div class="co-thead"><div><b><i class="co-tdot"></i>${esc(g.name)}${lead?' <span class="co-lead">In the lead</span>':''}</b>${g.key!=='~'&&t&&(t.errors||t.bonus)?`<small>${t.errors} team mistake${t.errors===1?'':'s'}${t.ded?` (−${t.ded})`:''}${t.bonus?` · bonus +${t.bonus}`:''}</small>`:''}</div>${seatSubHead(M,g)}<span class="co-tot">${total}<small>points</small></span></div>${seatSubPanel(M,g)}
+    return `<div class="panel co-tcard ${lead?'lead':''} ${coFix?'co-fixon':''}" style="--tc:${CO_HUES[gi%CO_HUES.length]}"><div class="co-thead"><div><b><i class="co-tdot"></i>${esc(g.name)}${lead?' <span class="co-lead">In the lead</span>':''}</b>${g.key!=='~'&&t&&(t.errors||t.bonus)?`<small>${t.errors} team mistake${t.errors===1?'':'s'}${t.ded?` (−${t.ded})`:''}${t.bonus?` · bonus +${t.bonus}`:''}</small>`:''}</div>${seatSubHead(M,g)}<span class="co-tot">${total}<small>points</small></span></div>${seatSubPanel(M,g)}${coFixTeam(M,g)}
     ${g.list.map(id=>{ const p=M.players[id]; num++; const tried=M.cur&&M.cur.tried&&M.cur.tried[id], sitOut=M.gc&&M.gc.half==='ot'&&M.gc.otTeams&&!M.gc.otTeams.includes(coTeamKey(p)), can=liveSheet&&!p.out&&!sitOut&&M.cur&&!M.cur.closed&&!tried, on=coSel===id&&can, top=p.score>0&&p.score===best;
       const status=sitOut?'<span class="co-pill f">Sits out overtime</span>':p.out==='quiz'?'<span class="co-pill q">Quizzed out</span>':p.out==='error'?'<span class="co-pill e">Done · too many wrong</span>':tried?'<span class="co-pill e">Missed this one</span>':'';
       return `<div class="co-prow ${on?'sel':''} ${seatIsBench(M,id)?'bench':''} ${p.out?'out':''} ${p.out==='quiz'?'won':''} ${top?'top':''}" data-prow="${id}">
         <button class="co-pname" data-co="sel" data-id="${id}" ${can?'':'disabled'}><i class="co-av">${esc(coInit(p.name))}${top?'<u>👑</u>':''}</i><span>${esc(p.name)}</span>${window.COACH_ONLY?seatBadge(id):''}${(p.streak||0)>=2?`<s class="co-fire">🔥${p.streak}</s>`:''}${can&&!on?'<em>tap if they buzz in</em>':''}</button>
         <span class="co-pscore">${p.score}</span>
-        <div class="co-pstat"><span title="Right answers" class="${p.correct?'co-oks':''}">✓ ${p.correct}</span><span title="Wrong answers" class="${p.errors?'co-errs':''}">✗ ${p.errors}</span>${p.fouls?`<span class="co-pill f">${p.fouls} foul${p.fouls>1?'s':''}</span>`:''}${seatBenchPill(M,id)}${status}</div>
+        <div class="co-pstat"><span title="Right answers" class="${p.correct?'co-oks':''}">✓ ${p.correct}</span><span title="Wrong answers" class="${p.errors?'co-errs':''}">✗ ${p.errors}</span>${p.fouls?`<span class="co-pill f">${p.fouls} foul${p.fouls>1?'s':''}</span>`:''}${seatBenchPill(M,id)}${status}</div>${coFix?coFixRow(M,id):''}
         ${on?`<div class="co-judge"><p>Did <b>${esc(p.name)}</b> answer right?</p><div class="co-jb"><button class="co-yes" data-co="rule" data-t="right" data-id="${id}">✓ Right</button><button class="co-no" data-co="rule" data-t="wrong" data-id="${id}">✗ Wrong</button></div>
           <div class="co-jx"><button class="x" data-co="rule" data-t="foul" data-id="${id}">Foul (jumped too early)</button><button class="x" data-co="unsel">Cancel</button></div></div>`:''}
       </div>`; }).join('')}</div>`; }).join(''); }
 // one little square per question: green if someone got it, red if not, glowing for the one being asked
-function coTrack(M){ const by={}; M.log.forEach(e=>{ if(e.type==='right') by[e.n]='ok'; else if(e.type!=='foul'&&by[e.n]!=='ok') by[e.n]='no'; }); const n=M.total||Math.max(M.n,10);
+function coTrack(M){ const by={}; M.log.forEach(e=>{ if(e.type==='right') by[e.n]='ok'; else if(e.type!=='foul'&&e.type!=='edit'&&by[e.n]!=='ok') by[e.n]='no'; }); const n=M.total||Math.max(M.n,10);
   return `<div class="co-track" aria-hidden="true">${Array.from({length:n},(_,i)=>{ const k=i+1; return `<i class="${k===M.n&&!M.done?(M.cur&&M.cur.closed?(by[k]||'no'):'now'):k<=M.n?(by[k]||'no'):''}"></i>`; }).join('')}</div>`; }
-function coLog(M){ return M.log.length?`<div class="co-log">${M.log.slice().reverse().map(e=>{ const q=e.quote||Q[e.qid], p=e.pid?M.players[e.pid]:null; return `<div><span class="muted">#${e.n}</span><span class="mono">${q.c}:${q.v}${e.quote?'q':''}</span><span>${p?`<b>${esc(p.name)}</b> · `:''}${esc(e.note)}</span><span class="co-pts ${e.pts>0?'plus':e.pts<0?'minus':''}">${e.pts>0?'+'+e.pts:e.pts||''}</span></div>`; }).join('')}</div>`:'<p class="hint" style="margin:0">Rulings show up here as you make them.</p>'; }
+function coLog(M){ return M.log.length?`<div class="co-log">${M.log.slice().reverse().map(e=>{ const q=e.quote||Q[e.qid], p=e.pid?M.players[e.pid]:null; return `<div><span class="muted">#${e.n}</span><span class="mono">${q?`${q.c}:${q.v}${e.quote?'q':''}`:'fix'}</span><span>${p?`<b>${esc(p.name)}</b> · `:''}${esc(e.note)}</span><span class="co-pts ${e.pts>0?'plus':e.pts<0?'minus':''}">${e.pts>0?'+'+e.pts:e.pts||''}</span></div>`; }).join('')}</div>`:'<p class="hint" style="margin:0">Rulings show up here as you make them.</p>'; }
 function coachView(){ const M=CO.match; if(M&&M.gc&&!M.done) coGameRun();
   if(M.done||(!M.cur&&!(M.gc&&M.gc.phase!=='play'))){ const ps=Object.values(M.players).slice().sort((a,b)=>b.score-a.score||b.correct-a.correct);
-    const groups=coGroups(Object.values(M.players)).filter(g=>g.key!=='~').map(g=>{ const t=M.teams[g.key]; return {name:g.name,total:g.list.reduce((a,p)=>a+p.score,0)+(t?t.bonus-t.ded:0)}; }).sort((a,b)=>b.total-a.total);
+    const groups=coGroups(Object.values(M.players)).filter(g=>g.key!=='~').map(g=>{ const t=M.teams[g.key]; return {name:g.name,total:g.list.reduce((a,p)=>a+p.score,0)+(t?t.bonus-t.ded+(t.adj||0):0)}; }).sort((a,b)=>b.total-a.total);
     const any=ps.length&&ps[0].score>0, tie=groups.length>1&&groups[0].total===groups[1].total;
     const head=groups.length>1?(tie?`It's a tie! ${groups[0].total} to ${groups[1].total}`:`${esc(groups[0].name)} wins!`):any?`${esc(ps[0].name)} wins!`:'Quiz finished!';
     const sub=groups.length>1?groups.map(g=>`${esc(g.name)} ${g.total}`).join(' · '):any?`${ps[0].score} points`:'';
@@ -1234,7 +1263,7 @@ function coachView(){ const M=CO.match; if(M&&M.gc&&!M.done) coGameRun();
       <div class="panel co-win"><div class="co-trophy" aria-hidden="true">🏆</div><h2>${head}</h2>${sub?`<p>${sub}</p>`:''}<span class="hint">${M.n} question${M.n===1?'':'s'} · ${M.rules.bqf?'Official rules':'My rules'}${window.COACH_ONLY?'':' · no XP was given'}</span></div>
       ${pod.length?`<div class="co-podium">${[1,0,2].filter(k=>pod[k]).map(k=>`<div class="co-pod p${k+1}"><span class="co-medal">${medals[k]}</span><i class="co-av co-xl">${esc(coInit(pod[k].name))}</i><b>${esc(pod[k].name)}</b><span class="co-podpts">${pod[k].score}</span><small>✓ ${pod[k].correct} right</small><div class="co-block"></div></div>`).join('')}</div>`:''}
       <div class="row"><button class="btn co-go" data-co="again">Play again with the same people ▶</button></div>
-      <div class="row"><button class="btn ghost" data-co="tosetup">Change who's playing or the chapters</button><button class="btn ghost" data-co="leave">Done · back to my practice</button><button class="btn ghost" data-co="copy" id="cocopy">Copy results</button>${M.undo.length?'<button class="btn ghost" data-co="undo">Undo last ruling</button>':''}</div>
+      <div class="row"><button class="btn ghost" data-co="tosetup">Change who's playing or the chapters</button><button class="btn ghost" data-co="leave">Done · back to my practice</button><button class="btn ghost" data-co="copy" id="cocopy">Copy results</button>${M.undo.length?'<button class="btn ghost" data-co="undo">Undo last ruling</button>':''}<button class="btn ghost" data-co="fixmode">✎ ${coFix?'Done fixing':'Fix scores'}</button></div>${coFix?'<p class="hint co-fixnote">Tap the buttons under a name to fix points, right or wrong answers, or put someone back in. Undo reverses a fix.</p>':''}
       <textarea id="cores" hidden style="width:100%;height:180px"></textarea>
       <div class="panel"><div class="tbl-wrap"><table class="co-table"><thead><tr><th>Quizzer</th><th>Team</th><th class="n">Points</th><th class="n">Right</th><th class="n">Wrong</th><th class="n">Fouls</th><th></th></tr></thead><tbody>${ps.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.team||'–')}</td><td class="n"><b>${p.score}</b></td><td class="n">${p.correct}</td><td class="n">${p.errors}</td><td class="n">${p.fouls}</td><td>${p.out==='quiz'?'<span class="co-pill q">Quizzed out</span>':p.out==='error'?'<span class="co-pill e">Too many wrong</span>':''}</td></tr>`).join('')}</tbody></table></div></div>
       <details class="panel co-more"><summary>Everything that happened</summary><div style="margin-top:10px">${coLog(M)}</div></details>
@@ -1272,7 +1301,7 @@ function coachView(){ const M=CO.match; if(M&&M.gc&&!M.done) coGameRun();
     </div>
     <div class="co-bar ${coSel&&!closed?'judging':''}">${coSel&&!closed&&M.players[coSel]?`<div class="co-barjudge"><p>Did <b>${esc(M.players[coSel].name)}</b> answer right?</p><div class="co-jb"><button class="co-yes" data-co="rule" data-t="right" data-id="${coSel}">✓ Right</button><button class="co-no" data-co="rule" data-t="wrong" data-id="${coSel}">✗ Wrong</button></div><div class="co-jx"><button class="x" data-co="rule" data-t="foul" data-id="${coSel}">Foul (jumped too early)</button><button class="x" data-co="unsel">Cancel</button></div></div>`:''}
       <button class="btn co-next ${closed?'ready':''}" data-co="next">${nextLbl}</button></div>
-    <div class="panel co-tools"><div class="row"><button class="btn ghost small" data-co="undo" ${M.undo.length?'':'disabled'}>↩ Undo</button><button class="btn ghost small" data-co="end">End quiz</button><span class="hint co-keys"><kbd>1</kbd>–<kbd>9</kbd> quizzer · <kbd>C</kbd> right · <kbd>E</kbd> wrong · <kbd>N</kbd> next · <kbd>P</kbd> pause</span></div></div>
+    <div class="panel co-tools"><div class="row"><button class="btn ghost small" data-co="undo" ${M.undo.length?'':'disabled'}>↩ Undo</button><button class="btn ghost small" data-co="fixmode">✎ ${coFix?'Done fixing':'Fix scores'}</button><button class="btn ghost small" data-co="end">End quiz</button><span class="hint co-keys"><kbd>1</kbd>–<kbd>9</kbd> quizzer · <kbd>C</kbd> right · <kbd>E</kbd> wrong · <kbd>N</kbd> next · <kbd>P</kbd> pause</span></div></div>
     ${quote?(window.COACH_ONLY?coQuotePanel(qc,qv):''):`<div class="panel co-verse"><div class="row" style="justify-content:space-between"><span class="label">John ${qc}:${qv}</span><button class="x" data-co="show" data-k="ctx">${sh.ctx?'Just this verse':'Nearby verses'}</button></div>
       ${sh.ctx&&prev?`<p class="ctx"><sup>${qv-1}</sup>${esc(prev)}</p>`:''}<p><sup>${qv}</sup>${esc(v)}</p>${sh.ctx&&nxt?`<p class="ctx"><sup>${qv+1}</sup>${esc(nxt)}</p>`:''}${window.COACH_ONLY?coSameVerse(q,qc,qv):''}</div>`}
   </div><aside class="co-sheet">${coSheet(M,true)}<div class="panel co-logp"><div class="label" style="margin-bottom:6px">What happened</div>${coLog(M)}</div></aside></section>`); }
@@ -1280,7 +1309,7 @@ function coSameVerse(q,c,v){ const o=Q.filter(x=>x&&x!==q&&x.c===c&&x.v===v); if
   return `<div class="co-others"><div class="label">Other questions on this verse (${o.length})</div><ol>${o.map(x=>`<li><span class="oq">${esc(coQ(x.q))}</span><span class="oa">${x.a.map(esc).join(' <i>or</i> ')}</span></li>`).join('')}</ol></div>`; }
 function coQuotePanel(c,v){ const o=coSameVerse(null,c,v); return o?`<div class="panel co-verse"><div class="row"><span class="label">John ${c}:${v}</span></div>${o.replace('Other questions on this verse','Questions on this verse')}</div>`:''; }
 function coResultsText(M){ const lines=['John Quiz · Coach mode results',`${M.label||''} · ${M.n} questions${M.gc?(M.gc.ot?' · '+M.gc.ot+' overtime period'+(M.gc.ot>1?'s':''):' · two 6-minute halves'):''} · ${M.rules.bqf?'Official BQF rules':'Custom rules'}`,''];
-  coGroups(Object.values(M.players)).forEach(g=>{ const t=M.teams[g.key], tot=g.list.reduce((a,p)=>a+p.score,0)+(t?t.bonus-t.ded:0); lines.push(`${g.name}: ${tot} points${t?` (team errors ${t.errors}, bonus +${t.bonus}, deductions −${t.ded})`:''}`); g.list.forEach(p=>lines.push(`  ${p.name}: ${p.score} pts, ${p.correct} correct, ${p.errors} errors, ${p.fouls} fouls${p.out==='quiz'?', quizzed out':p.out==='error'?', errored out':''}`)); lines.push(''); }); return lines.join('\n'); }
+  coGroups(Object.values(M.players)).forEach(g=>{ const t=M.teams[g.key], tot=g.list.reduce((a,p)=>a+p.score,0)+(t?t.bonus-t.ded+(t.adj||0):0); lines.push(`${g.name}: ${tot} points${t?` (team errors ${t.errors}, bonus +${t.bonus}, deductions −${t.ded})`:''}`); g.list.forEach(p=>lines.push(`  ${p.name}: ${p.score} pts, ${p.correct} correct, ${p.errors} errors, ${p.fouls} fouls${p.out==='quiz'?', quizzed out':p.out==='error'?', errored out':''}`)); lines.push(''); }); return lines.join('\n'); }
 if(COACH_ON){
   document.addEventListener('click',e=>{ const t=e.target.closest('[data-co]'); if(!t||!U||t.disabled) return; const a=t.dataset.co, M=CO.match;
     if(a==='on'){ CO.on=true; coSave(); render(); scrollTo(0,0); }
@@ -1297,6 +1326,8 @@ if(COACH_ON){
     else if(a==='unsel'){ coSel=null; coStopClock(); renderKeep(); }
     else if(a==='show'){ CO.show[t.dataset.k]=!CO.show[t.dataset.k]; coSave(); renderKeep(); coPaintClock(); }
     else if(a==='next') coNext(); else if(a==='swap') coSwap(); else if(a==='undo') coUndo();
+    else if(a==='fixmode'){ coFix=!coFix; renderKeep(); }
+    else if(a==='fix') coFixDo(M,t.dataset);
 
     else if(a==='end'){ M.done=true; coStopClock(); if(M.gc) coGamePause(M,true); coSave(); render(); scrollTo(0,0); coKeepAwake(); coFinale(); }
     else if(a==='addt'){ coAddTime(M,+t.dataset.ms||1000); renderKeep(); coGameTick&&M.gc&&coGameTick(); coPaintClock(); }
