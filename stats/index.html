@@ -119,6 +119,8 @@ const MONTHS=['aug','sep','oct','nov','dec','jan','feb','mar','apr','may','jun',
 const MONTH_NAME={aug:'Aug',sep:'Sep',oct:'Oct',nov:'Nov',dec:'Dec',jan:'Jan',feb:'Feb',mar:'Mar',apr:'Apr',may:'May',jun:'Jun',jul:'Jul'};
 const $=id=>document.getElementById(id);
 const norm=s=>(s||'').toLowerCase().replace(/\s+/g,' ').trim();
+// a person's name for matching across quizzes: "Jo Jo Rose", "JoJo Rose" and "Jojo  Rose" are the same quizzer
+const pkey=s=>(s||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g,'');
 const ourTeam=n=>OURS.find(t=>norm(t.name)===norm(n));
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const LS='stats:';
@@ -223,7 +225,7 @@ function buildQuizzersRaw(meet){
   const M={};
   for(const [k,q] of quizzesIn(meet)){
     for(const z of q.qz){
-      const key=norm(z.n)+'|'+norm(z.t);
+      const key=pkey(z.n)+'|'+norm(z.t);
       const r=M[key]||(M[key]={name:z.n,team:z.t,quizzes:0,p:0,e:0,f:0,pts:0,qo:0,pqo:0,eo:0,byMeet:{},log:[]});
       const played=!z.sub||z.p||z.e||z.f;
       if(!played) continue;
@@ -243,20 +245,26 @@ function buildQuizzersRaw(meet){
    their other quizzes if there are none). With the Excused switch on this is applied to everyone;
    a quizzer's own choice (another meet, or none) overrides the automatic pick. */
 const EXC_MAX=6;
-const qKey=r=>norm(r.name)+'|'+norm(r.team);
-let ABS=null, ABS_KEY='';
+const qKey=r=>pkey(r.name)+'|'+norm(r.team);
+let ABS=null, ABS_KEY='', SEEN=null;
 function absences(){            // key -> {month: quizzes missed}
   champInMeet(); const key=CHAMP_KEY+':'+Object.keys(QUIZZES).length;
   if(ABS&&ABS_KEY===key) return ABS;
-  const teamQ={}, here={};
+  const teamQ={}, here={}, act={};
   for(const [k,q] of quizzesIn('all')){
     const mo=monthOf(q.ev);
     q.teams.forEach(t=>{ const tk=norm(t.n); (teamQ[tk]||(teamQ[tk]={}))[mo]=(teamQ[tk][mo]||0)+1; });
-    q.qz.forEach(z=>{ const zk=norm(z.n)+'|'+norm(z.t); (here[zk]||(here[zk]={}))[mo]=(here[zk][mo]||0)+1; });
+    q.qz.forEach(z=>{ const zk=pkey(z.n)+'|'+norm(z.t); (here[zk]||(here[zk]={}))[mo]=(here[zk][mo]||0)+1;
+      if(z.p||z.e||z.f) (act[zk]||(act[zk]={}))[mo]=(act[zk][mo]||0)+1; });
   }
   ABS={};
   for(const zk in here){ const tk=zk.split('|')[1], tq=teamQ[tk]||{};
-    for(const mo in tq){ const miss=tq[mo]-(here[zk][mo]||0); if(miss>0) (ABS[zk]||(ABS[zk]={}))[mo]=miss; } }
+    for(const mo in tq){
+      // quizzing.live can keep an absent quizzer on every lineup, so a meet where they never
+      // answered, erred or fouled counts as missed in full; otherwise count the lineups they were not on
+      const played=(act[zk]||{})[mo]||0, miss=played?tq[mo]-(here[zk][mo]||0):tq[mo];
+      if(miss>0) (ABS[zk]||(ABS[zk]={}))[mo]=miss; } }
+  SEEN={here,act,teamQ};
   ABS_KEY=key; return ABS;
 }
 /* which meet is excused for this quizzer, and how many quizzes: their own pick, else the meet they missed most */
@@ -374,7 +382,9 @@ function excBox(r){
   const months=Object.keys(miss).sort((a,b)=>MONTHS.indexOf(a)-MONTHS.indexOf(b));
   if(!months.length) return `<div class="excbox"><p style="margin:0">Never missed a quiz, so there is nothing to excuse.</p></div>`;
   const est=x&&full&&excEstimate(full,x.mo,x.n);
-  let h=`<div class="excbox"><p>Missed: ${months.map(m=>`${esc(MONTH_NAME[m]||m)} ${miss[m]} quiz${miss[m]===1?'':'zes'}`).join(' · ')}.</p>`;
+  const tk=key.split('|')[1], tq=(SEEN&&SEEN.teamQ[tk])||{}, on=(SEEN&&SEEN.here[key])||{}, pl=(SEEN&&SEEN.act[key])||{};
+  let h=`<div class="excbox"><p>Missed: ${months.map(m=>`${esc(MONTH_NAME[m]||m)} ${miss[m]} quiz${miss[m]===1?'':'zes'}`).join(' · ')}.</p>
+    <p style="font-size:12px">${months.map(m=>`${esc(MONTH_NAME[m]||m)}: team quizzed ${tq[m]||0}, on the lineup ${on[m]||0}, answered or erred in ${pl[m]||0}`).join('<br>')}</p>`;
   if(x) h+=`<p><b style="color:#c49bff">Excused: ${esc(MONTH_NAME[x.mo]||x.mo)}, ${x.n} quiz${x.n===1?'':'zes'}${x.auto?' (picked automatically)':''}.</b> ${est?`Each counts at ${est.perQ.toFixed(1)} points (their average ${est.from==='before'?'from the meets before it':'from their other quizzes'}) = +${est.pts} pts.`:'No quizzes to average yet.'}${V.excOn?'':' Turn on <b>Excused</b> at the top to add it.'}</p>`;
   else h+=`<p>No excused absence for this quizzer.</p>`;
   if(months.length>1) h+=months.filter(m=>!x||m!==x.mo).map(m=>`<button class="eb" data-exc="${m}">Use ${esc(MONTH_NAME[m]||m)} instead</button>`).join('');
@@ -434,7 +444,7 @@ function renderList(){
   out.innerHTML=h;
   out.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{V.open=V.open===b.dataset.open?null:b.dataset.open;renderList();});
   out.querySelectorAll('[data-exc]').forEach(b=>b.onclick=()=>{
-    const id=V.open||''; const [name,team]=id.slice(2).split('|'); const key=norm(name)+'|'+norm(team);
+    const id=V.open||''; const [name,team]=id.slice(2).split('|'); const key=pkey(name)+'|'+norm(team);
     if(b.dataset.exc) V.exc[key]=b.dataset.exc; else delete V.exc[key];
     save('exc',V.exc); render();
   });
