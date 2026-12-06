@@ -98,7 +98,7 @@ footer a{color:var(--dim)}
 <main class="wrap">
   <div id="prog" class="progress hide"><span id="progTxt">Loading…</span><div class="bar"><i id="progBar"></i></div></div>
   <div id="out"></div>
-  <footer>Regular-season quizzes from <a href="https://quizzing.live/scores/mm" target="_blank" rel="noopener">quizzing.live</a> · Championship quizzes are left out.<br>
+  <footer>Regular-season quizzes from <a href="https://quizzing.live/scores/mm" target="_blank" rel="noopener">quizzing.live</a> · Championship quizzes are left out.<span id="champNote"></span><br>
     Points: 20 per right answer, +10 for a perfect quiz-out. Accuracy = right ÷ (right + errors).<br>
     Bracket points per quiz: 1st 10 · 2nd 6 · 3rd 2 · plus 0.01 × the team’s score.<br>
     <a href="../meet/">Meet Day</a> · <a href="../">John Quiz</a></footer>
@@ -172,10 +172,38 @@ $('refreshB').onclick=refresh;
 
 /* ===== Stats ===== */
 function meetsList(){
-  const m={}; for(const k in QUIZZES){ const q=QUIZZES[k]; if(isChamp(q.ev)) continue; const mo=monthOf(q.ev); (m[mo]||(m[mo]={key:mo,ev:q.ev,n:0})).n++; }
+  const m={}; for(const k in QUIZZES){ const q=QUIZZES[k]; if(isChampQuiz(k)) continue; const mo=monthOf(q.ev); (m[mo]||(m[mo]={key:mo,ev:q.ev,n:0})).n++; }
   return Object.values(m).sort((a,b)=>MONTHS.indexOf(a.key)-MONTHS.indexOf(b.key));
 }
-function quizzesIn(meet){ return Object.entries(QUIZZES).filter(([k,q])=>!isChamp(q.ev) && q.type!==1 && (meet==='all'||monthOf(q.ev)===meet)); }
+/* Championship quizzes played inside a regular meet (September had no separate Championship event).
+   A quiz is one if its name says so, or if it is the extra quiz the top teams play at the end:
+   in that meet a few teams (2 to 4) have played one more quiz than everyone else, and this is
+   the last quiz those teams all played together. */
+let CHAMP_IN=null, CHAMP_KEY='';
+function champInMeet(){
+  const key=Object.keys(QUIZZES).length+':'+Object.values(QUIZZES).reduce((a,q)=>a+(q.v||0),0);
+  if(CHAMP_IN&&CHAMP_KEY===key) return CHAMP_IN;
+  const out=new Set(), byEv={};
+  for(const k in QUIZZES){ const q=QUIZZES[k]; if(isChamp(q.ev)) continue;
+    if(isChamp(q.n)){ out.add(k); continue; }
+    (byEv[q.ev]||(byEv[q.ev]=[])).push(k); }
+  for(const ev in byEv){
+    const ks=byEv[ev].sort((a,b)=>Number(a)-Number(b));
+    for(let pass=0;pass<3;pass++){
+      const cnt={}; ks.filter(k=>!out.has(k)).forEach(k=>QUIZZES[k].teams.forEach(t=>cnt[norm(t.n)]=(cnt[norm(t.n)]||0)+1));
+      const freq={}; Object.values(cnt).forEach(c=>freq[c]=(freq[c]||0)+1);
+      const mode=Number(Object.entries(freq).sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]?.[0]||0);
+      const extra=Object.keys(cnt).filter(t=>cnt[t]===mode+1);
+      if(extra.length<2||extra.length>4||Object.values(cnt).some(c=>c>mode+1)) break;
+      const last=ks.filter(k=>!out.has(k)&&QUIZZES[k].teams.every(t=>extra.includes(norm(t.n)))).pop();
+      if(!last) break;
+      out.add(last);
+    }
+  }
+  CHAMP_IN=out; CHAMP_KEY=key; return out;
+}
+const isChampQuiz=k=>isChamp(QUIZZES[k].ev)||champInMeet().has(String(k));
+function quizzesIn(meet){ return Object.entries(QUIZZES).filter(([k,q])=>!isChampQuiz(k) && q.type!==1 && (meet==='all'||monthOf(q.ev)===meet)); }
 const qPts=(p,e)=>p*20+(p>=5&&e===0?10:0);
 /* Bracket points per quiz: 1st 10, 2nd 6, 3rd 2, plus 0.01 × the team's score */
 const PLACE_BP={1:10,2:6,3:2};
@@ -329,6 +357,8 @@ function render(){
   $('tabs').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===V.tab));
   $('search').placeholder=V.tab==='q'?'Search name or team':'Search teams';
   renderMeets(); renderSort(); renderList();
+  const ex=[...champInMeet()].map(k=>QUIZZES[k]).filter(Boolean);
+  $('champNote').textContent=ex.length?' Also left out, as championship quizzes inside a regular meet: '+ex.map(q=>`${q.ev} ${q.n} (${q.teams.map(t=>t.n).join(', ')})`).join('; ')+'.':'';
 }
 
 /* ===== Start ===== */
