@@ -16,7 +16,7 @@
   --bg:#0f1a2e; --panel:#17243d; --panel2:#1e2e4c; --line:#2b3d5f;
   --text:#eef3fb; --dim:#9fb0cc; --faint:#6f82a3;
   --good:#3ecf8e; --bad:#ff6b6b; --warn:#ffc04d; --live:#ff4d6d;
-  --MS:#e6b43c; --BL:#53a8ff; --WOC:#ff7a3d; --X:#c49bff;
+  --MS:#e6b43c; --BL:#53a8ff; --WOC:#ff7a3d; --X:#c49bff; --O:#b8c4d8;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;touch-action:manipulation;-webkit-text-size-adjust:100%;overscroll-behavior-y:none}
@@ -87,6 +87,7 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);m
 .tabs{display:flex;gap:6px;margin:14px 0 8px}
 .tab{flex:1;padding:8px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-weight:700;font-size:14px}
 .tab.on{background:var(--c);color:#111;border-color:var(--c)}
+.tab{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 6px}
 .sheet{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .shead{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--panel2);font-size:13px;color:var(--dim)}
 .shead b{font-size:22px;color:var(--text);font-variant-numeric:tabular-nums}
@@ -582,11 +583,11 @@ function renderDetail(){
   const tid=S.open.tid, q=S.tmpl&&S.tmpl.quizzes[tid]; if(!q){closeDetail(true);return;}
   const x={tid,q,sc:S.scores[tid]};
   const names=teamsIn(x);
-  let ours=names.map(tm).filter(Boolean);
-  if(!ours.length) ours=names.map(n=>({key:'X',name:n,short:n}));
+  // every team in the quiz gets a scoresheet tab; ours keep their colors
+  const ours=names.map(n=>tm(n)||{key:'O',name:n,short:n});
   if(!S.sheetTeam || !ours.find(t=>t.name===S.sheetTeam)){
     const fm=focusMeta();
-    const pref=ours.find(t=>fm?sameTeam(t.name,fm):t.key===S.filter);
+    const pref=ours.find(t=>fm?sameTeam(t.name,fm):t.key===S.filter)||ours.find(t=>teamOf(t.name));
     S.sheetTeam=(pref||ours[0]).name;
   }
   const ot=officialTeams();
