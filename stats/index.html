@@ -37,6 +37,13 @@ h1{font-size:20px;margin:0;font-weight:800;flex:1}
 .chip{flex:0 0 auto;padding:6px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--dim);white-space:nowrap}
 .chip.on{background:var(--text);color:#0f1a2e;border-color:var(--text)}
 .chip.ours.on{background:var(--good);border-color:var(--good)}
+.chip.exc.on{background:#c49bff;border-color:#c49bff}
+.est{font-size:10px;font-weight:800;padding:1px 5px;border-radius:5px;margin-left:4px;vertical-align:1px;background:rgba(196,155,255,.2);color:#c49bff}
+.excbox{margin-top:12px;padding:10px;border-radius:10px;background:var(--panel);border:1px dashed #6b5a91}
+.excbox p{margin:0 0 8px;color:var(--dim);line-height:1.45}
+.excbox .eb{display:inline-block;margin:0 6px 6px 0;padding:7px 12px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);font-weight:700;font-size:13px}
+.excbox .eb.rm{color:var(--bad)}
+tr.estrow td{color:#c49bff}
 .tools{display:flex;gap:6px;padding:0 0 8px}
 .tools select,.tools input{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:16px;min-width:0}
 .tools input{flex:1}
@@ -98,7 +105,7 @@ footer a{color:var(--dim)}
 <main class="wrap">
   <div id="prog" class="progress hide"><span id="progTxt">Loading…</span><div class="bar"><i id="progBar"></i></div></div>
   <div id="out"></div>
-  <footer>Regular-season quizzes from <a href="https://quizzing.live/scores/mm" target="_blank" rel="noopener">quizzing.live</a> · Championship quizzes are left out.<span id="champNote"></span><br>
+  <footer>Regular-season quizzes from <a href="https://quizzing.live/scores/mm" target="_blank" rel="noopener">quizzing.live</a> · Championship quizzes are left out.<span id="champNote"></span><span id="excNote"></span><br>
     Points: 20 per right answer, +10 for a perfect quiz-out. Accuracy = right ÷ (right + errors).<br>
     Bracket points per quiz: 1st 10 · 2nd 6 · 3rd 2 · plus 0.01 × the team’s score.<br>
     <a href="../meet/">Meet Day</a> · <a href="../">John Quiz</a></footer>
@@ -120,7 +127,9 @@ const save=(k,v)=>{try{localStorage.setItem(LS+k,JSON.stringify(v))}catch(e){}};
 const isChamp=ev=>/champ/i.test(ev||'');
 const monthOf=ev=>{const m=norm(ev).slice(0,3);return MONTHS.includes(m)?m:norm(ev);};
 
-const V={tab:load('tab','q'), meet:load('meet','all'), ours:load('ours',false), sortQ:load('sortQ','pts'), sortT:load('sortT2','bp'), search:'', open:null, limit:60};
+const V={tab:load('tab','q'), meet:load('meet','all'), ours:load('ours',false), sortQ:load('sortQ','pts'), sortT:load('sortT2','bp'), search:'', open:null, limit:60,
+  excOn:load('excOn',false),   // add estimated excused absences to the quizzer standings
+  exc:load('exc',{})};          // 'name|team' -> month of the meet excused (one per quizzer)
 let QUIZZES=load('quizzes',{});   // qid -> compact final quiz
 let LIST={};                      // qid -> schedule summary (all quizzes in season)
 
@@ -210,7 +219,7 @@ const PLACE_BP={1:10,2:6,3:2};
 const bracketPts=(pl,score)=>(PLACE_BP[pl]||0)+0.01*(score||0);
 const fmtBP=x=>(Math.round(x*100)/100).toFixed(2);
 
-function buildQuizzers(meet){
+function buildQuizzersRaw(meet){
   const M={};
   for(const [k,q] of quizzesIn(meet)){
     for(const z of q.qz){
@@ -227,6 +236,34 @@ function buildQuizzers(meet){
     }
   }
   return Object.values(M).filter(r=>r.quizzes>0).map(r=>({...r,avg:r.pts/r.quizzes,acc:(r.p+r.e)?r.p/(r.p+r.e):0}));
+}
+/* Excused absence: a quizzer may miss one meet. For the standings it counts as 6 quizzes at the
+   quizzer's own average per quiz from the meets before it (or from their other meets if it was
+   the first meet). Only added when the "Excused" switch is on. */
+const EXC_QUIZZES=6;
+const qKey=r=>norm(r.name)+'|'+norm(r.team);
+function excEstimate(full,mo){
+  const prev=Object.entries(full.byMeet).filter(([m])=>MONTHS.indexOf(m)<MONTHS.indexOf(mo));
+  const use=prev.length?prev:Object.entries(full.byMeet).filter(([m])=>m!==mo);
+  const t=use.reduce((a,[,b])=>({q:a.q+b.quizzes,p:a.p+b.p,e:a.e+b.e,pts:a.pts+b.pts,qo:a.qo+b.qo}),{q:0,p:0,e:0,pts:0,qo:0});
+  if(!t.q) return null;
+  const k=EXC_QUIZZES/t.q;
+  return {mo,quizzes:EXC_QUIZZES,p:Math.round(t.p*k),e:Math.round(t.e*k),pts:Math.round(t.pts*k),qo:Math.round(t.qo*k),from:prev.length?'before':'other',perQ:t.pts/t.q};
+}
+function buildQuizzers(meet){
+  const rows=buildQuizzersRaw(meet);
+  if(!V.excOn || !Object.keys(V.exc).length) return rows;
+  const full=Object.fromEntries(buildQuizzersRaw('all').map(r=>[qKey(r),r]));
+  const have=new Set(rows.map(qKey));
+  // someone excused for the only meet being looked at still gets a row
+  for(const key in V.exc){ if(!have.has(key)&&full[key]&&(meet==='all'||meet===V.exc[key])){ const f=full[key]; rows.push({...f,quizzes:0,p:0,e:0,f:0,pts:0,qo:0,pqo:0,eo:0,byMeet:{},log:[]}); } }
+  return rows.map(r=>{
+    const mo=V.exc[qKey(r)];
+    if(!mo||(meet!=='all'&&meet!==mo)||!full[qKey(r)]||full[qKey(r)].byMeet[mo]) return r;
+    const est=excEstimate(full[qKey(r)],mo); if(!est) return r;
+    const x={...r,quizzes:r.quizzes+est.quizzes,p:r.p+est.p,e:r.e+est.e,pts:r.pts+est.pts,qo:r.qo+est.qo,est,byMeet:{...r.byMeet,[mo]:{quizzes:est.quizzes,p:est.p,e:est.e,pts:est.pts,qo:est.qo,est:true}}};
+    return {...x,avg:x.pts/x.quizzes,acc:(x.p+x.e)?x.p/(x.p+x.e):0};
+  }).filter(r=>r.quizzes>0);
 }
 function buildTeams(meet){
   const T={};
@@ -263,10 +300,13 @@ const SORTS_T={
 function renderMeets(){
   const ms=meetsList();
   const chips=[{key:'all',label:'Season'}].concat(ms.map(m=>({key:m.key,label:MONTH_NAME[m.key]||m.ev})));
+  const nExc=Object.keys(V.exc).length;
   $('meets').innerHTML=`<button class="chip ours ${V.ours?'on':''}" id="oursB">★ Ours</button>`+
+    (V.tab==='q'?`<button class="chip exc ${V.excOn?'on':''}" id="excB" aria-pressed="${V.excOn}">Excused${nExc?` (${nExc})`:''}</button>`:'')+
     chips.map(c=>`<button class="chip ${V.meet===c.key?'on':''}" data-m="${c.key}">${esc(c.label)}</button>`).join('');
   $('meets').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{V.meet=b.dataset.m;save('meet',V.meet);V.open=null;render();});
   $('oursB').onclick=()=>{V.ours=!V.ours;save('ours',V.ours);V.open=null;render();};
+  if($('excB')) $('excB').onclick=()=>{V.excOn=!V.excOn;save('excOn',V.excOn);render();};
   const n=quizzesIn(V.meet).length;
   $('subTxt').textContent=`Midland · ${V.meet==='all'?`${ms.length} meet${ms.length===1?'':'s'}`:(MONTH_NAME[V.meet]||V.meet)+' meet'} · ${n} quizzes`;
 }
@@ -293,12 +333,26 @@ function leaders(rows){
 function qDetail(r){
   const ms=meetsList().filter(m=>r.byMeet[m.key]);
   let h=`<div class="detail"><table><tr><th>Meet</th><th>Quizzes</th><th>Right</th><th>Err</th><th>Q-outs</th><th>Pts</th><th>/quiz</th></tr>`;
-  ms.forEach(m=>{const b=r.byMeet[m.key];h+=`<tr><td>${esc(MONTH_NAME[m.key]||m.ev)}</td><td>${b.quizzes}</td><td>${b.p}</td><td>${b.e}</td><td>${b.qo}</td><td>${b.pts}</td><td>${(b.pts/b.quizzes).toFixed(1)}</td></tr>`;});
-  h+=`</table><h2 style="margin-top:12px">Quiz by quiz</h2><table><tr><th>Quiz</th><th>Right</th><th>Err</th><th>Pts</th></tr>`;
+  ms.forEach(m=>{const b=r.byMeet[m.key];h+=`<tr class="${b.est?'estrow':''}"><td>${esc(MONTH_NAME[m.key]||m.ev)}${b.est?'<span class="est">EST.</span>':''}</td><td>${b.quizzes}</td><td>${b.p}</td><td>${b.e}</td><td>${b.qo}</td><td>${b.pts}</td><td>${(b.pts/b.quizzes).toFixed(1)}</td></tr>`;});
+  h+=`</table>${excBox(r)}<h2 style="margin-top:12px">Quiz by quiz</h2><table><tr><th>Quiz</th><th>Right</th><th>Err</th><th>Pts</th></tr>`;
   r.log.slice().sort((a,b)=>b.k-a.k).forEach(l=>{
     const tag=l.p>=5?`<span class="tag q">${l.e?'OUT':'PERFECT'}</span>`:(l.e+Math.floor(l.f/2))>=3?'<span class="tag e">ERR OUT</span>':'';
     h+=`<tr><td>${esc((MONTH_NAME[monthOf(l.ev)]||'')+' · '+l.n.replace(' - ',' · '))}${tag}</td><td>${l.p}</td><td>${l.e}${l.f?`<span style="color:var(--warn)"> +${l.f}F</span>`:''}</td><td>${l.pts}</td></tr>`;});
   return h+`</table></div>`;
+}
+function excBox(r){
+  const key=qKey(r), cur=V.exc[key];
+  const full=buildQuizzersRaw('all').find(x=>qKey(x)===key);
+  const played=full?full.byMeet:{};
+  const missed=meetsList().filter(m=>!played[m.key]);
+  let h=`<div class="excbox">`;
+  if(cur){
+    const est=full&&excEstimate(full,cur);
+    h+=`<p><b style="color:#c49bff">Excused absence: ${esc(MONTH_NAME[cur]||cur)}.</b> ${est?`Counts as ${EXC_QUIZZES} quizzes at ${est.perQ.toFixed(1)} points per quiz (their average ${est.from==='before'?'from the meets before it':'from their other meets'}) = +${est.pts} pts.`:'No other meets to average yet.'}${V.excOn?'':' Turn on <b>Excused</b> at the top to add it to the standings.'}</p><button class="eb rm" data-exc="">Remove excused absence</button>`;
+  } else if(missed.length){
+    h+=`<p>Missed a meet? One excused absence per quizzer adds ${EXC_QUIZZES} quizzes at their average from the meets before it.</p>`+missed.map(m=>`<button class="eb" data-exc="${m.key}">Excuse ${esc(MONTH_NAME[m.key]||m.ev)}</button>`).join('');
+  } else h+=`<p style="margin:0">No missed meets, so no excused absence to add.</p>`;
+  return h+`</div>`;
 }
 function tDetail(r){
   const ms=meetsList().filter(m=>r.byMeet[m.key]);
@@ -327,7 +381,7 @@ function renderList(){
       const id='q:'+r.name+'|'+r.team, open=V.open===id;
       h+=`<button class="row ${ourTeam(r.team)?'ours':''}" style="${teamStyle(r.team)}" data-open="${esc(id)}">
         <span class="rk ${r.rank<=3?'top':''}">${r.rank}</span>
-        <span class="mid"><div class="n">${esc(r.name)}</div><div class="d"><span class="tm">${esc(r.team)}</span> · ${r.quizzes}q · ${r.p}✓ ${r.e}✗ · ${Math.round(r.acc*100)}%${r.qo?` · ${r.qo} QO`:''}</div></span>
+        <span class="mid"><div class="n">${esc(r.name)}${r.est?`<span class="est">+${esc(MONTH_NAME[r.est.mo]||r.est.mo)} EST.</span>`:''}</div><div class="d"><span class="tm">${esc(r.team)}</span> · ${r.quizzes}q · ${r.p}✓ ${r.e}✗ · ${Math.round(r.acc*100)}%${r.qo?` · ${r.qo} QO`:''}</div></span>
         <span class="big"><b>${S.fmt(r)}</b><span>${S.u}</span></span></button>`;
       if(open) h+=qDetail(r);
     });
@@ -351,6 +405,11 @@ function renderList(){
   }
   out.innerHTML=h;
   out.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{V.open=V.open===b.dataset.open?null:b.dataset.open;renderList();});
+  out.querySelectorAll('[data-exc]').forEach(b=>b.onclick=()=>{
+    const id=V.open||''; const [name,team]=id.slice(2).split('|'); const key=norm(name)+'|'+norm(team);
+    if(b.dataset.exc){ V.exc[key]=b.dataset.exc; if(!V.excOn){V.excOn=true;save('excOn',true);} } else delete V.exc[key];
+    save('exc',V.exc); render();
+  });
   if($('moreB')) $('moreB').onclick=()=>{V.limit+=60;renderList();};
 }
 function render(){
@@ -358,6 +417,7 @@ function render(){
   $('search').placeholder=V.tab==='q'?'Search name or team':'Search teams';
   renderMeets(); renderSort(); renderList();
   const ex=[...champInMeet()].map(k=>QUIZZES[k]).filter(Boolean);
+  $('excNote').textContent=V.excOn&&Object.keys(V.exc).length?` Excused absences are ON: quizzers marked EST. include ${EXC_QUIZZES} estimated quizzes for the meet they missed.`:'';
   $('champNote').textContent=ex.length?' Also left out, as championship quizzes inside a regular meet: '+ex.map(q=>`${q.ev} ${q.n} (${q.teams.map(t=>t.n).join(', ')})`).join('; ')+'.':'';
 }
 
