@@ -33,6 +33,18 @@ h1{font-size:20px;margin:0;font-weight:800;letter-spacing:.2px;flex:1}
 .dot.bad{background:var(--bad)}
 select{font:inherit;font-size:16px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;flex:1;min-width:0;max-width:420px}
 .chips{display:flex;gap:6px;padding:0 0 8px}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;padding:8px 10px;border-radius:9px;font-weight:800;font-size:14px;color:var(--dim)}
+.seg button.on{background:var(--text);color:var(--bg)}
+.moderow{display:flex;flex-direction:column;gap:8px;margin:14px 0 4px}
+.optrow{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--dim);padding:2px 2px 0}
+.sw{position:relative;width:46px;height:28px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);flex-shrink:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--dim);transition:transform .15s,background .15s}
+.sw.on{background:var(--good)}.sw.on::after{transform:translateX(18px);background:#fff}
+.offst{display:flex;gap:6px;flex-shrink:0}
+.offst span{min-width:38px;height:40px;display:flex;align-items:center;justify-content:center;gap:2px;font-weight:800;font-size:16px;font-variant-numeric:tabular-nums}
+.offst .ok{color:var(--good)}.offst .er{color:var(--bad)}.offst .fo{color:#f5c04a}
+.rohint{font-size:12px;color:var(--faint);padding:8px 2px 0}
 .chip{flex:1;min-height:36px;padding:6px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:13px;font-weight:600;white-space:nowrap;color:var(--dim)}
 .chip.on{color:#0f1a2e;background:var(--text);border-color:var(--text)}
 .chip.MS.on{background:var(--MS);border-color:var(--MS)}
@@ -149,6 +161,7 @@ footer a{color:var(--dim)}
     <select id="eventSel" aria-label="Event"></select>
     <span id="demoTag" class="badge hide" style="margin-left:0">DEMO</span>
   </div>
+  <div class="seg" id="homeSeg" style="margin:0 0 8px"></div>
   <div class="chips" id="chips"></div>
   <div class="anyrow"><label for="teamSel">Any team</label><select id="teamSel" aria-label="View any team’s schedule"></select></div>
 </div></header>
@@ -202,6 +215,8 @@ const S={
   scores:{},            // tid -> compact score {n,p,tn,ts,pl,u,qid}
   timers:{},            // tid -> {time,half}
   filter:load('filter','all'),
+  mode:load('mode','coach'),        // 'coach' keeps a scoresheet, 'watch' only shows official stats
+  oursOnly:load('oursOnly',true),   // in coach mode, keep score for our teams only; others show official stats
   open:null,            // {tid}
   det:null,             // {qid,data,names,time,feed:[]}
   sheetTeam:null,
@@ -349,7 +364,7 @@ function renderChips(){
   const narrow=innerWidth<520;
   $('chips').innerHTML=all.map(t=>`<button class="chip ${t.key} ${S.filter===t.key?'on':''}" data-k="${t.key}">${esc(narrow?t.short:t.name)}</button>`).join('');
   $('chips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{S.filter=b.dataset.k;save('filter',S.filter);renderChips();renderHome();});
-  fillTeamSel();
+  fillTeamSel(); renderHomeSeg();
 }
 function quizCard(x){
   const st=statusOf(x), sc=x.sc;
@@ -533,6 +548,16 @@ function scoreSheet(ev,nameOf){
 
 let curRoster=[];
 const nameOfId=id=>{ const r=curRoster.find(x=>String(x.id)===String(id)); return r?r.name:'Quizzer'; };
+function modeSeg(id){
+  return `<div class="seg" ${id?`id="${id}"`:''} role="group" aria-label="Mode"><button data-mode="coach" class="${S.mode==='coach'?'on':''}">Coach</button><button data-mode="watch" class="${S.mode==='watch'?'on':''}">Spectator</button></div>`;
+}
+function wireMode(root){
+  root.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{ if(S.mode===b.dataset.mode) return; S.mode=b.dataset.mode; save('mode',S.mode); renderHomeSeg(); if(S.open) renderDetail(); toast(S.mode==='coach'?'Coach mode: keep your scoresheet':'Spectator mode: official stats only'); });
+}
+function renderHomeSeg(){ const el=$('homeSeg'); if(!el) return; el.outerHTML=modeSeg('homeSeg'); wireMode($('homeSeg').parentNode); }
+/* can this team's tab be scored by hand right now? */
+const canScore=name=>S.mode==='coach' && (!S.oursOnly || !!teamOf(name));
+const offPts=r=>(r.p||0)*20+((r.p||0)>=5&&!(r.e||0)?10:0);
 const FADE_MS=5000;
 const fadeAt={};   // quizzer id -> when their quiz-out / error-out was tapped
 function act(kind,qz){
@@ -603,14 +628,32 @@ function renderDetail(){
   if(d&&d.feed.length) h+=`<h2>Official updates <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--faint)">· tap to expand</span></h2><div class="feed ${S.feedBig?'big':''}" id="feedBox">${d.feed.slice().reverse().map(f=>`<div><span class="t">${esc(f.t)}</span>${esc(f.x)}</div>`).join('')}</div>`;
   else if(x.sc&&x.sc.u) h+=`<div class="last" style="margin-top:8px">${esc(x.sc.u)}</div>`;
 
-  // scoresheet
-  h+=`<h2>My scoresheet</h2>`;
+  // mode controls
+  h+=`<div class="moderow">${modeSeg()}${S.mode==='coach'?`<div class="optrow"><span>Keep score for our teams only<br><span style="color:var(--faint)">Other teams show their official stats</span></span><button class="sw ${S.oursOnly?'on':''}" id="oursSw" role="switch" aria-checked="${S.oursOnly}" aria-label="Keep score for our teams only"></button></div>`:''}</div>`;
+  const scoring=canScore(S.sheetTeam);
+  h+=`<h2>${scoring?'My scoresheet':'Official stats'}</h2>`;
   if(ours.length>1) h+=`<div class="tabs">${ours.map(t=>`<button class="tab ${t.name===S.sheetTeam?'on':''}" style="--c:var(--${t.key})" data-team="${esc(t.name)}">${esc(t.name)}</button>`).join('')}</div>`;
   const ourT=ours.find(t=>sameTeam(t.name,S.sheetTeam))||{key:'X'};
   const offTeam=ot&&ot.find(t=>norm(t.name)===norm(S.sheetTeam));
   const roster=offTeam?seatList(offTeam.id,S.sheetTeam):[];
   const sh=getSheet();
-  if(!roster.length){
+  if(roster.length && !scoring){
+    curRoster=roster;
+    h+=`<div class="sheet" style="--c:var(--${ourT.key})"><div class="shead">
+      <span>Official<br><b>${offTeam.s}</b></span><span class="grow"></span>
+      <span style="text-align:right;line-height:1.45">Team errors <b style="font-size:15px">${offTeam.e}</b><br>${offTeam.a} answering</span></div>`;
+    let subsShown=false, seat=0;
+    roster.forEach(r=>{
+      if(r.s==1&&!subsShown){subsShown=true;h+=`<div class="subhd">Subs</div>`;}
+      if(r.s!=1) seat++;
+      const e=(r.e||0)+Math.floor((r.f||0)/2), out=(r.p||0)>=5?'quiz':e>=3?'error':null;
+      const tag=out==='quiz'?'<span class="otag q">QUIZZED OUT</span>':out==='error'?'<span class="otag e">ERRORED OUT</span>':'';
+      h+=`<div class="qz ${out?'out done':''}"><span class="seatno">${r.s==1?'S':seat}</span>
+        <div class="who"><div class="nm">${offTeam.c==r.id?'★ ':''}${esc(r.name)}</div><div class="sub"><b style="color:var(--text)">${offPts(r)}</b> pts ${tag}</div></div>
+        <div class="offst" aria-label="Official right, errors, fouls"><span class="ok">✓${r.p||0}</span><span class="er">✗${r.e||0}</span><span class="fo">F${r.f||0}</span></div></div>`;
+    });
+    h+=`</div><div class="rohint">${S.mode==='watch'?'Spectator mode · switch to Coach to keep a scoresheet.':'Read only · turn off “our teams only” to keep score for this team.'}</div>`;
+  } else if(!roster.length){
     h+=`<div class="empty">${x.sc?'Loading lineup…':'The lineup appears here as soon as the quiz starts.'}</div>`;
   } else {
     curRoster=roster;
@@ -649,6 +692,8 @@ function renderDetail(){
   const f2=$('detail').querySelector('.feed'); if(f2) f2.scrollTop=feedScroll;
   renderDetailClock();
   $('backB').onclick=()=>closeDetail(false);
+  wireMode($('detail'));
+  if($('oursSw')) $('oursSw').onclick=()=>{ S.oursOnly=!S.oursOnly; save('oursOnly',S.oursOnly); renderDetail(); };
   if($('feedBox')) $('feedBox').onclick=()=>{S.feedBig=!S.feedBig;$('feedBox').classList.toggle('big',S.feedBig);};
   $('detail').querySelectorAll('.tab').forEach(b=>b.onclick=()=>{S.sheetTeam=b.dataset.team;renderDetail();});
   const byId=id=>roster.find(r=>String(r.id)===String(id));
