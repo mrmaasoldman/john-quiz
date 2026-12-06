@@ -237,32 +237,60 @@ function buildQuizzersRaw(meet){
   }
   return Object.values(M).filter(r=>r.quizzes>0).map(r=>({...r,avg:r.pts/r.quizzes,acc:(r.p+r.e)?r.p/(r.p+r.e):0}));
 }
-/* Excused absence: a quizzer may miss one meet. For the standings it counts as 6 quizzes at the
-   quizzer's own average per quiz from the meets before it (or from their other meets if it was
-   the first meet). Only added when the "Excused" switch is on. */
-const EXC_QUIZZES=6;
+/* Excused absences. Every quizzer may have quizzes they missed excused for ONE meet, up to 6
+   quizzes. A quiz counts as missed when their team quizzed but they were not on the lineup at all.
+   Each excused quiz counts at the quizzer's own average per quiz from the meets before it (or from
+   their other quizzes if there are none). With the Excused switch on this is applied to everyone;
+   a quizzer's own choice (another meet, or none) overrides the automatic pick. */
+const EXC_MAX=6;
 const qKey=r=>norm(r.name)+'|'+norm(r.team);
-function excEstimate(full,mo){
+let ABS=null, ABS_KEY='';
+function absences(){            // key -> {month: quizzes missed}
+  champInMeet(); const key=CHAMP_KEY+':'+Object.keys(QUIZZES).length;
+  if(ABS&&ABS_KEY===key) return ABS;
+  const teamQ={}, here={};
+  for(const [k,q] of quizzesIn('all')){
+    const mo=monthOf(q.ev);
+    q.teams.forEach(t=>{ const tk=norm(t.n); (teamQ[tk]||(teamQ[tk]={}))[mo]=(teamQ[tk][mo]||0)+1; });
+    q.qz.forEach(z=>{ const zk=norm(z.n)+'|'+norm(z.t); (here[zk]||(here[zk]={}))[mo]=(here[zk][mo]||0)+1; });
+  }
+  ABS={};
+  for(const zk in here){ const tk=zk.split('|')[1], tq=teamQ[tk]||{};
+    for(const mo in tq){ const miss=tq[mo]-(here[zk][mo]||0); if(miss>0) (ABS[zk]||(ABS[zk]={}))[mo]=miss; } }
+  ABS_KEY=key; return ABS;
+}
+/* which meet is excused for this quizzer, and how many quizzes: their own pick, else the meet they missed most */
+function excFor(key){
+  const miss=absences()[key]||{}, pick=V.exc[key];
+  if(pick==='none') return null;
+  if(pick&&miss[pick]) return {mo:pick,n:Math.min(EXC_MAX,miss[pick]),auto:false};
+  const best=Object.entries(miss).sort((a,b)=>b[1]-a[1]||MONTHS.indexOf(a[0])-MONTHS.indexOf(b[0]))[0];
+  return best?{mo:best[0],n:Math.min(EXC_MAX,best[1]),auto:true}:null;
+}
+function excEstimate(full,mo,n){
   const prev=Object.entries(full.byMeet).filter(([m])=>MONTHS.indexOf(m)<MONTHS.indexOf(mo));
-  const use=prev.length?prev:Object.entries(full.byMeet).filter(([m])=>m!==mo);
+  const use=prev.length?prev:Object.entries(full.byMeet);
   const t=use.reduce((a,[,b])=>({q:a.q+b.quizzes,p:a.p+b.p,e:a.e+b.e,pts:a.pts+b.pts,qo:a.qo+b.qo}),{q:0,p:0,e:0,pts:0,qo:0});
   if(!t.q) return null;
-  const k=EXC_QUIZZES/t.q;
-  return {mo,quizzes:EXC_QUIZZES,p:Math.round(t.p*k),e:Math.round(t.e*k),pts:Math.round(t.pts*k),qo:Math.round(t.qo*k),from:prev.length?'before':'other',perQ:t.pts/t.q};
+  const k=n/t.q;
+  return {mo,quizzes:n,p:Math.round(t.p*k),e:Math.round(t.e*k),pts:Math.round(t.pts*k),qo:Math.round(t.qo*k),from:prev.length?'before':'other',perQ:t.pts/t.q};
 }
 function buildQuizzers(meet){
   const rows=buildQuizzersRaw(meet);
-  if(!V.excOn || !Object.keys(V.exc).length) return rows;
+  if(!V.excOn) return rows;
   const full=Object.fromEntries(buildQuizzersRaw('all').map(r=>[qKey(r),r]));
   const have=new Set(rows.map(qKey));
   // someone excused for the only meet being looked at still gets a row
-  for(const key in V.exc){ if(!have.has(key)&&full[key]&&(meet==='all'||meet===V.exc[key])){ const f=full[key]; rows.push({...f,quizzes:0,p:0,e:0,f:0,pts:0,qo:0,pqo:0,eo:0,byMeet:{},log:[]}); } }
+  for(const key in full){ if(have.has(key)) continue; const x=excFor(key);
+    if(x&&(meet==='all'||meet===x.mo)){ const f=full[key]; rows.push({...f,quizzes:0,p:0,e:0,f:0,pts:0,qo:0,pqo:0,eo:0,byMeet:{},log:[]}); } }
   return rows.map(r=>{
-    const mo=V.exc[qKey(r)];
-    if(!mo||(meet!=='all'&&meet!==mo)||!full[qKey(r)]||full[qKey(r)].byMeet[mo]) return r;
-    const est=excEstimate(full[qKey(r)],mo); if(!est) return r;
-    const x={...r,quizzes:r.quizzes+est.quizzes,p:r.p+est.p,e:r.e+est.e,pts:r.pts+est.pts,qo:r.qo+est.qo,est,byMeet:{...r.byMeet,[mo]:{quizzes:est.quizzes,p:est.p,e:est.e,pts:est.pts,qo:est.qo,est:true}}};
-    return {...x,avg:x.pts/x.quizzes,acc:(x.p+x.e)?x.p/(x.p+x.e):0};
+    const key=qKey(r), x=excFor(key);
+    if(!x||(meet!=='all'&&meet!==x.mo)||!full[key]) return r;
+    const est=excEstimate(full[key],x.mo,x.n); if(!est) return r;
+    const b=r.byMeet[x.mo]||{quizzes:0,p:0,e:0,pts:0,qo:0};
+    const nx={...r,quizzes:r.quizzes+est.quizzes,p:r.p+est.p,e:r.e+est.e,pts:r.pts+est.pts,qo:r.qo+est.qo,est,
+      byMeet:{...r.byMeet,[x.mo]:{quizzes:b.quizzes+est.quizzes,p:b.p+est.p,e:b.e+est.e,pts:b.pts+est.pts,qo:b.qo+est.qo,est:est.quizzes}}};
+    return {...nx,avg:nx.pts/nx.quizzes,acc:(nx.p+nx.e)?nx.p/(nx.p+nx.e):0};
   }).filter(r=>r.quizzes>0);
 }
 function buildTeams(meet){
@@ -300,7 +328,7 @@ const SORTS_T={
 function renderMeets(){
   const ms=meetsList();
   const chips=[{key:'all',label:'Season'}].concat(ms.map(m=>({key:m.key,label:MONTH_NAME[m.key]||m.ev})));
-  const nExc=Object.keys(V.exc).length;
+  const nExc=Object.keys(absences()).filter(k=>excFor(k)).length;
   $('meets').innerHTML=`<button class="chip ours ${V.ours?'on':''}" id="oursB">★ Ours</button>`+
     (V.tab==='q'?`<button class="chip exc ${V.excOn?'on':''}" id="excB" aria-pressed="${V.excOn}">Excused${nExc?` (${nExc})`:''}</button>`:'')+
     chips.map(c=>`<button class="chip ${V.meet===c.key?'on':''}" data-m="${c.key}">${esc(c.label)}</button>`).join('');
@@ -333,7 +361,7 @@ function leaders(rows){
 function qDetail(r){
   const ms=meetsList().filter(m=>r.byMeet[m.key]);
   let h=`<div class="detail"><table><tr><th>Meet</th><th>Quizzes</th><th>Right</th><th>Err</th><th>Q-outs</th><th>Pts</th><th>/quiz</th></tr>`;
-  ms.forEach(m=>{const b=r.byMeet[m.key];h+=`<tr class="${b.est?'estrow':''}"><td>${esc(MONTH_NAME[m.key]||m.ev)}${b.est?'<span class="est">EST.</span>':''}</td><td>${b.quizzes}</td><td>${b.p}</td><td>${b.e}</td><td>${b.qo}</td><td>${b.pts}</td><td>${(b.pts/b.quizzes).toFixed(1)}</td></tr>`;});
+  ms.forEach(m=>{const b=r.byMeet[m.key];h+=`<tr class="${b.est?'estrow':''}"><td>${esc(MONTH_NAME[m.key]||m.ev)}${b.est?`<span class="est">+${b.est} EST.</span>`:''}</td><td>${b.quizzes}</td><td>${b.p}</td><td>${b.e}</td><td>${b.qo}</td><td>${b.pts}</td><td>${(b.pts/b.quizzes).toFixed(1)}</td></tr>`;});
   h+=`</table>${excBox(r)}<h2 style="margin-top:12px">Quiz by quiz</h2><table><tr><th>Quiz</th><th>Right</th><th>Err</th><th>Pts</th></tr>`;
   r.log.slice().sort((a,b)=>b.k-a.k).forEach(l=>{
     const tag=l.p>=5?`<span class="tag q">${l.e?'OUT':'PERFECT'}</span>`:(l.e+Math.floor(l.f/2))>=3?'<span class="tag e">ERR OUT</span>':'';
@@ -341,17 +369,17 @@ function qDetail(r){
   return h+`</table></div>`;
 }
 function excBox(r){
-  const key=qKey(r), cur=V.exc[key];
-  const full=buildQuizzersRaw('all').find(x=>qKey(x)===key);
-  const played=full?full.byMeet:{};
-  const missed=meetsList().filter(m=>!played[m.key]);
-  let h=`<div class="excbox">`;
-  if(cur){
-    const est=full&&excEstimate(full,cur);
-    h+=`<p><b style="color:#c49bff">Excused absence: ${esc(MONTH_NAME[cur]||cur)}.</b> ${est?`Counts as ${EXC_QUIZZES} quizzes at ${est.perQ.toFixed(1)} points per quiz (their average ${est.from==='before'?'from the meets before it':'from their other meets'}) = +${est.pts} pts.`:'No other meets to average yet.'}${V.excOn?'':' Turn on <b>Excused</b> at the top to add it to the standings.'}</p><button class="eb rm" data-exc="">Remove excused absence</button>`;
-  } else if(missed.length){
-    h+=`<p>Missed a meet? One excused absence per quizzer adds ${EXC_QUIZZES} quizzes at their average from the meets before it.</p>`+missed.map(m=>`<button class="eb" data-exc="${m.key}">Excuse ${esc(MONTH_NAME[m.key]||m.ev)}</button>`).join('');
-  } else h+=`<p style="margin:0">No missed meets, so no excused absence to add.</p>`;
+  const key=qKey(r), miss=absences()[key]||{}, x=excFor(key), pick=V.exc[key];
+  const full=buildQuizzersRaw('all').find(z=>qKey(z)===key);
+  const months=Object.keys(miss).sort((a,b)=>MONTHS.indexOf(a)-MONTHS.indexOf(b));
+  if(!months.length) return `<div class="excbox"><p style="margin:0">Never missed a quiz, so there is nothing to excuse.</p></div>`;
+  const est=x&&full&&excEstimate(full,x.mo,x.n);
+  let h=`<div class="excbox"><p>Missed: ${months.map(m=>`${esc(MONTH_NAME[m]||m)} ${miss[m]} quiz${miss[m]===1?'':'zes'}`).join(' · ')}.</p>`;
+  if(x) h+=`<p><b style="color:#c49bff">Excused: ${esc(MONTH_NAME[x.mo]||x.mo)}, ${x.n} quiz${x.n===1?'':'zes'}${x.auto?' (picked automatically)':''}.</b> ${est?`Each counts at ${est.perQ.toFixed(1)} points (their average ${est.from==='before'?'from the meets before it':'from their other quizzes'}) = +${est.pts} pts.`:'No quizzes to average yet.'}${V.excOn?'':' Turn on <b>Excused</b> at the top to add it.'}</p>`;
+  else h+=`<p>No excused absence for this quizzer.</p>`;
+  if(months.length>1) h+=months.filter(m=>!x||m!==x.mo).map(m=>`<button class="eb" data-exc="${m}">Use ${esc(MONTH_NAME[m]||m)} instead</button>`).join('');
+  if(x) h+=`<button class="eb rm" data-exc="none">Don’t excuse</button>`;
+  else if(pick==='none') h+=`<button class="eb" data-exc="">Excuse automatically</button>`;
   return h+`</div>`;
 }
 function tDetail(r){
@@ -381,7 +409,7 @@ function renderList(){
       const id='q:'+r.name+'|'+r.team, open=V.open===id;
       h+=`<button class="row ${ourTeam(r.team)?'ours':''}" style="${teamStyle(r.team)}" data-open="${esc(id)}">
         <span class="rk ${r.rank<=3?'top':''}">${r.rank}</span>
-        <span class="mid"><div class="n">${esc(r.name)}${r.est?`<span class="est">+${esc(MONTH_NAME[r.est.mo]||r.est.mo)} EST.</span>`:''}</div><div class="d"><span class="tm">${esc(r.team)}</span> · ${r.quizzes}q · ${r.p}✓ ${r.e}✗ · ${Math.round(r.acc*100)}%${r.qo?` · ${r.qo} QO`:''}</div></span>
+        <span class="mid"><div class="n">${esc(r.name)}${r.est?`<span class="est">+${r.est.quizzes} ${esc(MONTH_NAME[r.est.mo]||r.est.mo)} EST.</span>`:''}</div><div class="d"><span class="tm">${esc(r.team)}</span> · ${r.quizzes}q · ${r.p}✓ ${r.e}✗ · ${Math.round(r.acc*100)}%${r.qo?` · ${r.qo} QO`:''}</div></span>
         <span class="big"><b>${S.fmt(r)}</b><span>${S.u}</span></span></button>`;
       if(open) h+=qDetail(r);
     });
@@ -407,7 +435,7 @@ function renderList(){
   out.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{V.open=V.open===b.dataset.open?null:b.dataset.open;renderList();});
   out.querySelectorAll('[data-exc]').forEach(b=>b.onclick=()=>{
     const id=V.open||''; const [name,team]=id.slice(2).split('|'); const key=norm(name)+'|'+norm(team);
-    if(b.dataset.exc){ V.exc[key]=b.dataset.exc; if(!V.excOn){V.excOn=true;save('excOn',true);} } else delete V.exc[key];
+    if(b.dataset.exc) V.exc[key]=b.dataset.exc; else delete V.exc[key];
     save('exc',V.exc); render();
   });
   if($('moreB')) $('moreB').onclick=()=>{V.limit+=60;renderList();};
@@ -417,7 +445,7 @@ function render(){
   $('search').placeholder=V.tab==='q'?'Search name or team':'Search teams';
   renderMeets(); renderSort(); renderList();
   const ex=[...champInMeet()].map(k=>QUIZZES[k]).filter(Boolean);
-  $('excNote').textContent=V.excOn&&Object.keys(V.exc).length?` Excused absences are ON: quizzers marked EST. include ${EXC_QUIZZES} estimated quizzes for the meet they missed.`:'';
+  $('excNote').textContent=V.excOn?` Excused absences are ON: each quizzer’s missed quizzes in one meet (up to ${EXC_MAX}) count at their average, marked EST.`:'';
   $('champNote').textContent=ex.length?' Also left out, as championship quizzes inside a regular meet: '+ex.map(q=>`${q.ev} ${q.n} (${q.teams.map(t=>t.n).join(', ')})`).join('; ')+'.':'';
 }
 
