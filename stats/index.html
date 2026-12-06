@@ -237,8 +237,8 @@ function buildQuizzersRaw(meet){
   }
   return Object.values(M).filter(r=>r.quizzes>0).map(r=>({...r,avg:r.pts/r.quizzes,acc:(r.p+r.e)?r.p/(r.p+r.e):0}));
 }
-/* Excused absences. Every quizzer may have quizzes they missed excused for ONE meet, up to 6
-   quizzes. A quiz counts as missed when their team quizzed but they were not on the lineup at all.
+/* Excused absences. Every quizzer may have ONE whole missed meet excused (up to 6 quizzes).
+   A meet counts as missed only when their team quizzed there and they were on none of its lineups.
    Each excused quiz counts at the quizzer's own average per quiz from the meets before it (or from
    their other quizzes if there are none). With the Excused switch on this is applied to everyone;
    a quizzer's own choice (another meet, or none) overrides the automatic pick. */
@@ -256,7 +256,7 @@ function absences(){            // key -> {month: quizzes missed}
   }
   ABS={};
   for(const zk in here){ const tk=zk.split('|')[1], tq=teamQ[tk]||{};
-    for(const mo in tq){ const miss=tq[mo]-(here[zk][mo]||0); if(miss>0) (ABS[zk]||(ABS[zk]={}))[mo]=miss; } }
+    for(const mo in tq){ if(!here[zk][mo]) (ABS[zk]||(ABS[zk]={}))[mo]=tq[mo]; } }   // only a whole meet missed counts
   ABS_KEY=key; return ABS;
 }
 /* which meet is excused for this quizzer, and how many quizzes: their own pick, else the meet they missed most */
@@ -372,9 +372,9 @@ function excBox(r){
   const key=qKey(r), miss=absences()[key]||{}, x=excFor(key), pick=V.exc[key];
   const full=buildQuizzersRaw('all').find(z=>qKey(z)===key);
   const months=Object.keys(miss).sort((a,b)=>MONTHS.indexOf(a)-MONTHS.indexOf(b));
-  if(!months.length) return `<div class="excbox"><p style="margin:0">Never missed a quiz, so there is nothing to excuse.</p></div>`;
+  if(!months.length) return `<div class="excbox"><p style="margin:0">Hasn’t missed a whole meet, so there is nothing to excuse.</p></div>`;
   const est=x&&full&&excEstimate(full,x.mo,x.n);
-  let h=`<div class="excbox"><p>Missed: ${months.map(m=>`${esc(MONTH_NAME[m]||m)} ${miss[m]} quiz${miss[m]===1?'':'zes'}`).join(' · ')}.</p>`;
+  let h=`<div class="excbox"><p>Missed the whole ${months.map(m=>esc(MONTH_NAME[m]||m)).join(' and ')} meet${months.length>1?'s':''}.</p>`;
   if(x) h+=`<p><b style="color:#c49bff">Excused: ${esc(MONTH_NAME[x.mo]||x.mo)}, ${x.n} quiz${x.n===1?'':'zes'}${x.auto?' (picked automatically)':''}.</b> ${est?`Each counts at ${est.perQ.toFixed(1)} points (their average ${est.from==='before'?'from the meets before it':'from their other quizzes'}) = +${est.pts} pts.`:'No quizzes to average yet.'}${V.excOn?'':' Turn on <b>Excused</b> at the top to add it.'}</p>`;
   else h+=`<p>No excused absence for this quizzer.</p>`;
   if(months.length>1) h+=months.filter(m=>!x||m!==x.mo).map(m=>`<button class="eb" data-exc="${m}">Use ${esc(MONTH_NAME[m]||m)} instead</button>`).join('');
@@ -445,7 +445,7 @@ function render(){
   $('search').placeholder=V.tab==='q'?'Search name or team':'Search teams';
   renderMeets(); renderSort(); renderList();
   const ex=[...champInMeet()].map(k=>QUIZZES[k]).filter(Boolean);
-  $('excNote').textContent=V.excOn?` Excused absences are ON: each quizzer’s missed quizzes in one meet (up to ${EXC_MAX}) count at their average, marked EST.`:'';
+  $('excNote').textContent=V.excOn?` Excused absences are ON: one whole missed meet per quizzer (up to ${EXC_MAX} quizzes) counts at their average, marked EST.`:'';
   $('champNote').textContent=ex.length?' Also left out, as championship quizzes inside a regular meet: '+ex.map(q=>`${q.ev} ${q.n} (${q.teams.map(t=>t.n).join(', ')})`).join('; ')+'.':'';
 }
 
