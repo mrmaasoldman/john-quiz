@@ -16,7 +16,7 @@
   --bg:#0f1a2e; --panel:#17243d; --panel2:#1e2e4c; --line:#2b3d5f;
   --text:#eef3fb; --dim:#9fb0cc; --faint:#6f82a3;
   --good:#3ecf8e; --bad:#ff6b6b; --warn:#ffc04d; --live:#ff4d6d;
-  --MS:#e6b43c; --BL:#53a8ff; --WOC:#ff7a3d;
+  --MS:#e6b43c; --BL:#53a8ff; --WOC:#ff7a3d; --X:#c49bff;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;touch-action:manipulation;-webkit-text-size-adjust:100%;overscroll-behavior-y:none}
@@ -35,7 +35,11 @@ select{font:inherit;font-size:16px;color:var(--text);background:var(--panel2);bo
 .chips{display:flex;gap:6px;padding:0 0 8px}
 .chip{flex:1;min-height:36px;padding:6px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:13px;font-weight:600;white-space:nowrap;color:var(--dim)}
 .chip.on{color:#0f1a2e;background:var(--text);border-color:var(--text)}
-.chip.MS.on{background:var(--MS);border-color:var(--MS)} .chip.BL.on{background:var(--BL);border-color:var(--BL)} .chip.WOC.on{background:var(--WOC);border-color:var(--WOC)}
+.chip.MS.on{background:var(--MS);border-color:var(--MS)}
+.anyrow{display:flex;align-items:center;gap:8px;padding:0 0 8px}
+.anyrow label{font-size:13px;color:var(--dim);white-space:nowrap}
+.anyrow select{max-width:none}
+.anyrow select.on{border-color:var(--X);box-shadow:0 0 0 1px var(--X) inset} .chip.BL.on{background:var(--BL);border-color:var(--BL)} .chip.WOC.on{background:var(--WOC);border-color:var(--WOC)}
 .banner{margin:10px 0;padding:10px 12px;border-radius:12px;background:#2a2410;border:1px solid #6b5517;color:#ffe3a0;font-size:14px;display:flex;gap:10px;align-items:center}
 .banner button{margin-left:auto;background:var(--warn);color:#241a00;font-weight:700;border-radius:8px;padding:6px 10px}
 h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);margin:18px 2px 8px;font-weight:700}
@@ -95,6 +99,15 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);m
 .qz .who .sub .w{color:var(--warn);font-weight:700}
 .qz .cnt{font-variant-numeric:tabular-nums;font-weight:800;font-size:14px;min-width:62px;text-align:center}
 .qz.out .who .nm{opacity:.75}
+.seatno{width:22px;height:22px;flex-shrink:0;border-radius:7px;background:var(--panel2);color:var(--dim);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.qz.done{opacity:.38}
+.qz.done .b,.qz.fading .b{pointer-events:none}
+.qz.fading>*:not(.undoOut){animation:outFade var(--fade,5s) linear var(--d,0s) forwards}
+@keyframes outFade{0%,30%{opacity:1}100%{opacity:.38}}
+.qz.fading .b{opacity:.28;filter:grayscale(1)}
+.undoOut{width:162px;height:48px;flex-shrink:0;border-radius:12px;background:#3a2330;color:#ffb3c4;font-weight:800;font-size:14px;animation:none}
+.flipB{padding:4px 8px;border-radius:8px;background:var(--panel);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--dim)}
+@media (prefers-reduced-motion:reduce){.qz.fading>*:not(.undoOut){animation:none;opacity:.6}}
 .otag{font-size:10px;font-weight:800;letter-spacing:.5px;padding:1px 5px;border-radius:5px;vertical-align:1px}
 .otag.q{background:rgba(62,207,142,.2);color:var(--good)}.otag.e{background:rgba(255,107,107,.2);color:var(--bad)}
 .teamdiff{margin:0;padding:10px 12px;border-top:1px solid var(--line);background:rgba(255,192,77,.10);color:#ffe3a0;font-size:13px}
@@ -136,16 +149,17 @@ footer a{color:var(--dim)}
     <span id="demoTag" class="badge hide" style="margin-left:0">DEMO</span>
   </div>
   <div class="chips" id="chips"></div>
+  <div class="anyrow"><label for="teamSel">Any team</label><select id="teamSel" aria-label="View any team’s schedule"></select></div>
 </div></header>
 
 <main class="wrap">
   <div id="home">
     <div id="banner"></div>
-    <h2>Our teams this meet</h2>
+    <h2 id="glanceH">Our teams this meet</h2>
     <div class="glance" id="glance"></div>
     <h2 id="liveH" class="hide">Live now</h2>
     <div id="liveList"></div>
-    <h2>Our quizzes</h2>
+    <h2 id="quizH">Our quizzes</h2>
     <div id="quizList"></div>
   </div>
   <div id="detail" class="hide"></div>
@@ -169,6 +183,11 @@ const LS=DEMO?'meetdemo:':'meet:';
 
 const norm=s=>(s||'').toLowerCase().replace(/\s+/g,' ').trim();
 const teamOf=name=>TEAMS.find(t=>norm(t.name)===norm(name));
+/* any team can be looked at: S.filter is 'all', one of our keys, or 'x:<team name>' */
+const focusName=()=>S.filter&&S.filter.startsWith('x:')?S.filter.slice(2):null;
+const focusMeta=()=>{ const n=focusName(); return n?(teamOf(n)||{key:'X',name:n,short:n}):null; };
+const tm=name=>{ const o=teamOf(name); if(o) return o; const f=focusMeta(); return f&&norm(f.name)===norm(name)?f:null; };
+const sameTeam=(n,t)=>norm(n)===norm(t.name);
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const load=(k,d)=>{try{const v=localStorage.getItem(LS+k);return v?JSON.parse(v):d}catch(e){return d}};
@@ -288,7 +307,7 @@ function ourList(){
   if(!S.tmpl) return [];
   return Object.entries(S.tmpl.quizzes)
     .map(([tid,q])=>({tid,q,sc:S.scores[tid]}))
-    .filter(x=>teamsIn(x).some(t=>teamOf(t)))
+    .filter(x=>teamsIn(x).some(t=>focusName()?norm(t)===norm(focusName()):teamOf(t)))
     .sort((a,b)=>a.q.eid-b.q.eid||a.q.r-b.q.r||a.q.s-b.q.s);
 }
 function teamsIn(x){ return (x.sc&&x.sc.tn&&x.sc.tn.length)?x.sc.tn:(x.q.l||[]); }
@@ -296,7 +315,23 @@ function statusOf(x){
   if(!x.sc) return 'sched';
   return /^final/i.test(x.sc.p||'')?'final':'live';
 }
-function passes(x){ return S.filter==='all' || teamsIn(x).some(n=>{const t=teamOf(n);return t&&t.key===S.filter}); }
+function passes(x){ return S.filter==='all' || focusName()!=null || teamsIn(x).some(n=>{const t=teamOf(n);return t&&t.key===S.filter}); }
+function allTeamNames(){
+  const set=new Map();
+  if(S.tmpl) for(const tid in S.tmpl.quizzes){ (S.tmpl.quizzes[tid].l||[]).forEach(n=>n&&set.set(norm(n),n)); const sc=S.scores[tid]; if(sc&&sc.tn) sc.tn.forEach(n=>n&&set.set(norm(n),n)); }
+  return [...set.values()].filter(n=>!/^(bye|tbd)$/i.test(n)).sort((a,b)=>a.localeCompare(b));
+}
+function fillTeamSel(){
+  const sel=$('teamSel'), f=focusName(), names=allTeamNames();
+  const cur=f?norm(f):'';
+  sel.innerHTML=`<option value="">${names.length?'Pick a team…':'Loading teams…'}</option>`+names.map(n=>`<option value="${esc(n)}" ${norm(n)===cur?'selected':''}>${esc(n)}</option>`).join('');
+  sel.classList.toggle('on',!!f);
+}
+$('teamSel').onchange=e=>{
+  const n=e.target.value; if(!n){ S.filter='all'; }
+  else { const o=teamOf(n); S.filter=o?o.key:'x:'+n; }
+  save('filter',S.filter); renderChips(); renderHome(); scrollTo(0,0);
+};
 function allOursFinal(){ const l=ourList(); return l.length>0 && l.every(x=>statusOf(x)==='final'); }
 function quizLabel(q){ const champ=/champ/i.test(q.ev||'')?'Championship · ':''; return `${champ}Round ${q.r+1} · Site ${q.s+1}`; }
 function ordinal(n){ return ['1st','2nd','3rd'][n-1]||n+'th'; }
@@ -313,6 +348,7 @@ function renderChips(){
   const narrow=innerWidth<520;
   $('chips').innerHTML=all.map(t=>`<button class="chip ${t.key} ${S.filter===t.key?'on':''}" data-k="${t.key}">${esc(narrow?t.short:t.name)}</button>`).join('');
   $('chips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{S.filter=b.dataset.k;save('filter',S.filter);renderChips();renderHome();});
+  fillTeamSel();
 }
 function quizCard(x){
   const st=statusOf(x), sc=x.sc;
@@ -324,7 +360,7 @@ function quizCard(x){
     :st==='final'?`<span class="badge final">${esc(sc.p)}</span>`:`<span class="badge">Scheduled</span>`;
   return `<button class="qcard ${st==='live'?'live':''}" data-tid="${x.tid}">
     <div class="qtop"><span class="nm">${quizLabel(x.q)}</span>${badge}</div>
-    ${rows.map(r=>{const t=teamOf(r.n);return `<div class="trow ${t?'ours':''}" style="${t?`--c:var(--${t.key})`:''}">
+    ${rows.map(r=>{const t=tm(r.n);return `<div class="trow ${t?'ours':''}" style="${t?`--c:var(--${t.key})`:''}">
       <span class="pl">${st==='final'&&r.pl?ordinal(r.pl):''}</span><span class="tn">${esc(r.n)}</span><span class="sc">${r.s??''}</span></div>`}).join('')}
     ${sc&&sc.u&&st==='live'?`<div class="last">${esc(sc.u)}</div>`:''}
   </button>`;
@@ -336,17 +372,18 @@ function glance(){
   if(S.tmpl) for(const tid in S.scores){ const sc=S.scores[tid]; if(!/^final/i.test(sc.p||'')) continue;
     (sc.tn||[]).forEach((n,i)=>{tot[n]=(tot[n]||0)+(sc.ts[i]||0)}); }
   const ranked=Object.entries(tot).sort((a,b)=>b[1]-a[1]).map(e=>e[0]);
-  return TEAMS.filter(t=>S.filter==='all'||S.filter===t.key).map(t=>{
-    const mine=all.filter(x=>teamsIn(x).some(n=>teamOf(n)===t));
+  const show=focusMeta()?[focusMeta()]:TEAMS.filter(t=>S.filter==='all'||S.filter===t.key);
+  return show.map(t=>{
+    const mine=all.filter(x=>teamsIn(x).some(n=>sameTeam(n,t)));
     const fin=mine.filter(x=>statusOf(x)==='final');
     const places=[0,0,0]; let pts=0;
-    fin.forEach(x=>{const i=x.sc.tn.findIndex(n=>teamOf(n)===t); const p=x.sc.pl[i]; if(p>=1&&p<=3)places[p-1]++; pts+=x.sc.ts[i]||0;});
+    fin.forEach(x=>{const i=x.sc.tn.findIndex(n=>sameTeam(n,t)); const p=x.sc.pl[i]; if(p>=1&&p<=3)places[p-1]++; pts+=x.sc.ts[i]||0;});
     const live=mine.find(x=>statusOf(x)==='live');
     const next=mine.find(x=>statusOf(x)==='sched');
-    const r=ranked.findIndex(n=>teamOf(n)===t);
+    const r=ranked.findIndex(n=>sameTeam(n,t));
     let nx='';
-    if(live){const i=live.sc.tn.findIndex(n=>teamOf(n)===t);nx=`<span style="color:var(--live);font-weight:700">● Live now</span> · ${quizLabel(live.q)} · <b>${live.sc.ts[i]}</b>`;}
-    else if(next){nx=`Next: <b>${quizLabel(next.q)}</b> vs ${esc(next.q.l.filter(n=>teamOf(n)!==t).join(', ')||'TBD')}`;}
+    if(live){const i=live.sc.tn.findIndex(n=>sameTeam(n,t));nx=`<span style="color:var(--live);font-weight:700">● Live now</span> · ${quizLabel(live.q)} · <b>${live.sc.ts[i]}</b>`;}
+    else if(next){nx=`Next: <b>${quizLabel(next.q)}</b> vs ${esc(next.q.l.filter(n=>!sameTeam(n,t)).join(', ')||'TBD')}`;}
     else if(mine.length) nx='All quizzes finished';
     else nx='No quizzes in this event';
     return `<div class="gcard" style="--c:var(--${t.key})">
@@ -359,14 +396,18 @@ function renderHome(){
   if(S.open) return;
   $('banner').innerHTML=S.newer?`<div class="banner">New meet posted: <b>${esc(groupLabel(groups().find(g=>g.k===S.newer)))}</b><button id="goNew">Switch</button></div>`:'';
   if(S.newer) $('goNew').onclick=()=>{S.userPicked=false;selectGroup(S.newer);};
+  fillTeamSel();
   if(!S.tmpl){ $('glance').innerHTML=`<div class="empty">Loading schedule…</div>`; $('quizList').innerHTML=''; $('liveList').innerHTML=''; $('liveH').classList.add('hide'); return; }
+  const fm=focusMeta();
+  $('glanceH').textContent=fm?fm.name+' this meet':'Our teams this meet';
+  $('quizH').textContent=fm?fm.name+'’s quizzes':'Our quizzes';
   $('glance').innerHTML=glance();
   const list=ourList().filter(passes);
   const live=list.filter(x=>statusOf(x)==='live');
   $('liveH').classList.toggle('hide',!live.length);
   $('liveList').innerHTML=live.map(quizCard).join('');
   const rest=list.filter(x=>statusOf(x)!=='live');
-  $('quizList').innerHTML=rest.length?rest.map(quizCard).join(''):(live.length?'':`<div class="empty">None of our teams are in ${esc(S.tmpl.ename)}.</div>`);
+  $('quizList').innerHTML=rest.length?rest.map(quizCard).join(''):(live.length?'':`<div class="empty">${fm?esc(fm.name)+' isn’t':'None of our teams are'} in ${esc(S.tmpl.ename)}.</div>`);
   document.querySelectorAll('.qcard').forEach(b=>b.onclick=()=>openQuiz(b.dataset.tid));
 }
 function updateClocks(){
@@ -426,11 +467,19 @@ function officialTeams(){
   const arr=[]; for(const k in d.data.teams){ const t=d.data.teams[k]; arr[t.i]={...t,name:d.names.teams[t.id]}; }
   return arr.filter(Boolean);
 }
-function rosterFor(teamId){
-  const d=S.det; if(!d||!d.data) return [];
+function rosterSplit(teamId){
+  const d=S.det; if(!d||!d.data) return {on:[],subs:[]};
   return Object.values(d.data.quizzers).filter(q=>q.tid==teamId)
     .map(q=>({...q,name:(d.names.quizzers||{})[q.id]||('Quizzer '+q.id)}))
-    .sort((a,b)=>((a.s==1)-(b.s==1))||(a.s-b.s)||a.name.localeCompare(b.name));
+    .sort((a,b)=>((a.s==1)-(b.s==1))||seatOf(a)-seatOf(b)||a.name.localeCompare(b.name))
+    .reduce((acc,q)=>{ (q.s==1?acc.subs:acc.on).push(q); return acc; },{on:[],subs:[]});
+}
+/* Seat order: the official feed numbers quizzers in the order they sit, so seat 1 comes first.
+   If a scorekeeper entered a team backwards, the ⇅ button flips it (remembered per team). */
+function seatOf(q){ for(const k of ['seat','o','i','n']) if(typeof q[k]==='number') return q[k]; return Number(q.id)||0; }
+function seatList(teamId,teamName){
+  const R=rosterSplit(teamId); const flip=load('flip:'+norm(teamName),false);
+  return (flip?R.on.slice().reverse():R.on).concat(R.subs);
 }
 
 /* scoresheet storage: per quiz + our team name. The sheet is an ordered list of taps. */
@@ -483,8 +532,11 @@ function scoreSheet(ev,nameOf){
 
 let curRoster=[];
 const nameOfId=id=>{ const r=curRoster.find(x=>String(x.id)===String(id)); return r?r.name:'Quizzer'; };
+const FADE_MS=5000;
+const fadeAt={};   // quizzer id -> when their quiz-out / error-out was tapped
 function act(kind,qz){
   const sh=getSheet(); sh.undo.push(JSON.stringify(sh.ev));
+  const wasOut=qz&&scoreSheet(sh.ev,nameOfId).q[qz.id]&&scoreSheet(sh.ev,nameOfId).q[qz.id].out;
   if(kind==='sync'){
     sh.ev=sh.ev.filter(e=>String(e.id)!==String(qz.id));
     sh.ev.push({k:'sync',id:qz.id});
@@ -497,10 +549,19 @@ function act(kind,qz){
     const m=scoreSheet(sh.ev,nameOfId).q[qz.id];
     if(m&&m.out){ sh.undo.pop(); toast(`${qz.name} is ${m.out==='quiz'?'quizzed out (5 right)':'errored out (3 errors)'}`); return; }
     sh.ev.push({k:kind,id:qz.id}); if(navigator.vibrate) navigator.vibrate(12);
+    const now=scoreSheet(sh.ev,nameOfId).q[qz.id];
+    if(!wasOut && now && now.out){ fadeAt[qz.id]=Date.now(); setTimeout(()=>{ if(S.open) renderDetail(); },FADE_MS+50); if(navigator.vibrate) navigator.vibrate([20,60,20]); }
   }
   putSheet(sh); renderDetail();
   const res=scoreSheet(sh.ev,nameOfId); const last=res.notes[res.notes.length-1];
   if(last && /bonus|quiz-out|quizzed out|errored out|: −/.test(last) && kind!=='sync') toast(last.replace(/^.*? · /,''));
+}
+function undoOut(id){
+  const sh=getSheet(); let i=sh.ev.length-1;
+  while(i>=0 && !(String(sh.ev[i].id)===String(id) && 'cef'.includes(sh.ev[i].k) && !sh.ev[i].q)) i--;
+  if(i<0){ toast('Nothing to undo'); return; }
+  sh.undo.push(JSON.stringify(sh.ev)); sh.ev.splice(i,1); delete fadeAt[id];
+  putSheet(sh); toast('Undone'); renderDetail();
 }
 function undo(){
   const sh=getSheet(); const prev=sh.undo.pop(); if(prev==null){toast('Nothing to undo');return;}
@@ -521,9 +582,11 @@ function renderDetail(){
   const tid=S.open.tid, q=S.tmpl&&S.tmpl.quizzes[tid]; if(!q){closeDetail(true);return;}
   const x={tid,q,sc:S.scores[tid]};
   const names=teamsIn(x);
-  const ours=names.map(teamOf).filter(Boolean);
+  let ours=names.map(tm).filter(Boolean);
+  if(!ours.length) ours=names.map(n=>({key:'X',name:n,short:n}));
   if(!S.sheetTeam || !ours.find(t=>t.name===S.sheetTeam)){
-    const pref=TEAMS.find(t=>t.key===S.filter && ours.includes(t));
+    const fm=focusMeta();
+    const pref=ours.find(t=>fm?sameTeam(t.name,fm):t.key===S.filter);
     S.sheetTeam=(pref||ours[0]).name;
   }
   const ot=officialTeams();
@@ -532,7 +595,7 @@ function renderDetail(){
   let h=`<div class="dtop"><div class="dhead"><button class="back" id="backB">‹ Back</button><div class="dtitle">${quizLabel(q).replace('Championship · ','Champ · ')}</div><span class="dot ${$('dot').className.includes('on')?'on':''}" title="Connection"></span><span class="clock" id="dclock"></span></div>`;
   // official panel
   const offRows=(ot||names.map((n,i)=>({name:n,s:x.sc&&x.sc.ts?x.sc.ts[i]:0,e:null,a:null})));
-  h+=`<div class="offgrid">${offRows.map(t=>{const o=teamOf(t.name);return `<div class="oteam" style="${o?`--c:var(--${o.key})`:''}">
+  h+=`<div class="offgrid">${offRows.map(t=>{const o=tm(t.name);return `<div class="oteam" style="${o?`--c:var(--${o.key})`:''}">
     <div class="n">${esc(t.name)}</div><div class="s">${t.s??0}</div>
     <div class="m">${t.e!=null?`${t.e} err · ${t.a} ans`:'&nbsp;'}</div></div>`}).join('')}</div></div>`;
   if(d&&d.names&&d.names.qm) h+=`<div class="note">Quizmaster: ${esc(d.names.qm)}</div>`;
@@ -542,9 +605,9 @@ function renderDetail(){
   // scoresheet
   h+=`<h2>My scoresheet</h2>`;
   if(ours.length>1) h+=`<div class="tabs">${ours.map(t=>`<button class="tab ${t.name===S.sheetTeam?'on':''}" style="--c:var(--${t.key})" data-team="${esc(t.name)}">${esc(t.name)}</button>`).join('')}</div>`;
-  const ourT=teamOf(S.sheetTeam);
+  const ourT=ours.find(t=>sameTeam(t.name,S.sheetTeam))||{key:'X'};
   const offTeam=ot&&ot.find(t=>norm(t.name)===norm(S.sheetTeam));
-  const roster=offTeam?rosterFor(offTeam.id):[];
+  const roster=offTeam?seatList(offTeam.id,S.sheetTeam):[];
   const sh=getSheet();
   if(!roster.length){
     h+=`<div class="empty">${x.sc?'Loading lineup…':'The lineup appears here as soon as the quiz starts.'}</div>`;
@@ -554,21 +617,26 @@ function renderDetail(){
     const diff=offTeam.s-R.total;
     h+=`<div class="sheet" style="--c:var(--${ourT.key})"><div class="shead">
       <span>Mine<br><b>${R.total}</b></span><span>Official<br><b>${offTeam.s}</b></span>
-      <span class="grow"></span><span style="text-align:right;line-height:1.45">Team errors <b style="font-size:15px">${T.errors}</b>${T.ded?` <span style="color:var(--bad)">−${T.ded}</span>`:''} · off. ${offTeam.e}<br>${T.bonus?`<span style="color:var(--good)">Team bonus +${T.bonus}</span>`:`${T.right.size} of 5 for team bonus`}</span></div>`;
-    let subsShown=false, allMatch=true;
+      <span class="grow"></span><span style="text-align:right;line-height:1.45">Team errors <b style="font-size:15px">${T.errors}</b>${T.ded?` <span style="color:var(--bad)">−${T.ded}</span>`:''} · off. ${offTeam.e}<br>${T.bonus?`<span style="color:var(--good)">Team bonus +${T.bonus}</span>`:`${T.right.size} of 5 for team bonus`}</span></div>
+      <div class="shead" style="padding-top:0;background:var(--panel2)"><span style="font-size:12px">Seats 1–5 in order, subs last</span><span class="grow"></span><button class="flipB" id="flipB" aria-label="Flip seat order">⇅ Flip order</button></div>`;
+    let subsShown=false, allMatch=true, seat=0;
     roster.forEach(r=>{
       if(r.s==1&&!subsShown){subsShown=true;h+=`<div class="subhd">Subs</div>`;}
+      if(r.s!=1) seat++;
       const m=R.q[r.id]||{c:0,ed:0,f:0,err:0,pts:0,out:null};
       const offE=r.e, offF=r.f||0;
       const mis=(m.c!==r.p)||(m.ed!==offE)||(m.f!==offF); if(mis) allMatch=false;
       const cap=offTeam.c==r.id;
       const tag=m.out==='quiz'?'<span class="otag q">QUIZZED OUT</span>':m.out==='error'?'<span class="otag e">ERRORED OUT</span>':'';
-      h+=`<div class="qz ${mis?'mis':''} ${m.out?'out':''}">
+      const since=m.out&&fadeAt[r.id]!=null?Date.now()-fadeAt[r.id]:null;
+      const fading=since!=null&&since<FADE_MS;
+      h+=`<div class="qz ${mis?'mis':''} ${m.out?'out':''} ${m.out?(fading?'fading':'done'):''}" ${fading?`style="--fade:${FADE_MS}ms;--d:-${since}ms"`:''}>
+        <span class="seatno">${r.s==1?'S':seat}</span>
         <div class="who"><div class="nm">${cap?'★ ':''}${esc(r.name)}</div>
           <div class="sub"><b style="color:var(--text)">${m.pts}</b> pts ${tag} · ${mis?`<span class="w">≠</span> `:''}off. ${r.p}✓ ${offE}✗${offF?` ${offF}F`:''}</div>${mis?`<button class="syncB" data-id="${r.id}" style="color:var(--BL);font-size:13px;font-weight:700;padding:4px 0 0">Match official</button>`:''}</div>
-        <button class="b ok ${m.out?'dis':''}" data-a="c" data-id="${r.id}" aria-label="Correct">✓<span class="k">${m.c}</span></button>
+        ${fading?`<button class="undoOut" data-id="${r.id}">↶ Undo ${m.out==='quiz'?'quiz-out':'error-out'}</button>`:`<button class="b ok ${m.out?'dis':''}" data-a="c" data-id="${r.id}" aria-label="Correct">✓<span class="k">${m.c}</span></button>
         <button class="b er ${m.out?'dis':''}" data-a="e" data-id="${r.id}" aria-label="Error">✗<span class="k">${m.ed}</span></button>
-        <button class="b fo ${m.out?'dis':''}" data-a="f" data-id="${r.id}" aria-label="Foul">F${m.f?`<span class="k">${m.f}</span>`:''}</button>
+        <button class="b fo ${m.out?'dis':''}" data-a="f" data-id="${r.id}" aria-label="Foul">F${m.f?`<span class="k">${m.f}</span>`:''}</button>`}
       </div>`;
     });
     if(allMatch && diff!==0) h+=`<div class="teamdiff">Every quizzer matches, but the official total is ${Math.abs(diff)} ${diff>0?'higher':'lower'}. That’s usually a challenge, appeal or manual change by the scorekeeper. Use −10 / +10 to line it up.</div>`;
@@ -587,6 +655,8 @@ function renderDetail(){
   $('detail').querySelectorAll('.syncB').forEach(b=>b.onclick=()=>act('sync',byId(b.dataset.id)));
   $('detail').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>act(b.dataset.t,null));
   if($('undoB')) $('undoB').onclick=undo;
+  $('detail').querySelectorAll('.undoOut').forEach(b=>b.onclick=()=>undoOut(b.dataset.id));
+  if($('flipB')) $('flipB').onclick=()=>{ const k='flip:'+norm(S.sheetTeam); save(k,!load(k,false)); renderDetail(); toast('Seat order flipped'); };
   if($('resetB')) $('resetB').onclick=resetSheet;
 }
 
@@ -612,7 +682,7 @@ function makeDemo(){
     const q=quizzes[tid]; const qid=String(5000+Number(tid)%1000);
     const teams={},quizzers={},db={qm:'Demo QM',teams:{},quizzers:{}};
     q.l.forEach((name,i)=>{const id=100+i;teams[id]={id,i,t:0,e:0,p:0,a:0,s:0,c:null};db.teams[id]=name;
-      for(let k=0;k<7;k++){const qid2=qn++;quizzers[qid2]={id:qid2,tid:id,s:k<5?k+1:1,p:0,e:0,f:0};db.quizzers[qid2]=first[(qid2*7)%first.length]+' '+last[(qid2*3)%last.length];if(k===0)teams[id].c=qid2;}});
+      for(let k=0;k<7;k++){const qid2=qn++;quizzers[qid2]={id:qid2,tid:id,s:k<5?0:1,p:0,e:0,f:0};db.quizzers[qid2]=first[(qid2*7)%first.length]+' '+last[(qid2*3)%last.length];if(k===0)teams[id].c=qid2;}});
     return {qid,data:{id:qid,name:quizLabel(q),period:1,status:'1st Half',teams,quizzers,last:'Quiz started',type:0},db};
   }
   // finished, live, scheduled
