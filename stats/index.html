@@ -214,7 +214,9 @@ function champInMeet(){
   CHAMP_IN=out; CHAMP_KEY=key; return out;
 }
 const isChampQuiz=k=>isChamp(QUIZZES[k].ev)||champInMeet().has(String(k));
-function quizzesIn(meet){ return Object.entries(QUIZZES).filter(([k,q])=>!isChampQuiz(k) && q.type!==1 && (meet==='all'||monthOf(q.ev)===meet)); }
+/* meet: 'all' (whole season) or one or more months joined by commas, e.g. 'sep' or 'sep,oct' */
+const inMeet=(meet,mo)=>meet==='all'||meet.split(',').includes(mo);
+function quizzesIn(meet){ return Object.entries(QUIZZES).filter(([k,q])=>!isChampQuiz(k) && q.type!==1 && inMeet(meet,monthOf(q.ev))); }
 const qPts=(p,e)=>p*20+(p>=5&&e===0?10:0);
 /* Bracket points per quiz: 1st 10, 2nd 6, 3rd 2, plus 0.01 × the team's score */
 const PLACE_BP={1:10,2:6,3:2};
@@ -290,10 +292,10 @@ function buildQuizzers(meet){
   const have=new Set(rows.map(qKey));
   // someone excused for the only meet being looked at still gets a row
   for(const key in full){ if(have.has(key)) continue; const x=excFor(key);
-    if(x&&(meet==='all'||meet===x.mo)){ const f=full[key]; rows.push({...f,quizzes:0,p:0,e:0,f:0,pts:0,qo:0,pqo:0,eo:0,byMeet:{},log:[]}); } }
+    if(x&&inMeet(meet,x.mo)){ const f=full[key]; rows.push({...f,quizzes:0,p:0,e:0,f:0,pts:0,qo:0,pqo:0,eo:0,byMeet:{},log:[]}); } }
   return rows.map(r=>{
     const key=qKey(r), x=excFor(key);
-    if(!x||(meet!=='all'&&meet!==x.mo)||!full[key]) return r;
+    if(!x||!inMeet(meet,x.mo)||!full[key]) return r;
     const est=excEstimate(full[key],x.mo,x.n); if(!est) return r;
     const b=r.byMeet[x.mo]||{quizzes:0,p:0,e:0,pts:0,qo:0};
     const nx={...r,quizzes:r.quizzes+est.quizzes,p:r.p+est.p,e:r.e+est.e,pts:r.pts+est.pts,qo:r.qo+est.qo,est,
@@ -339,12 +341,24 @@ function renderMeets(){
   const nExc=Object.keys(absences()).filter(k=>excFor(k)).length;
   $('meets').innerHTML=`<button class="chip ours ${V.ours?'on':''}" id="oursB">★ Ours</button>`+
     (V.tab==='q'?`<button class="chip exc ${V.excOn?'on':''}" id="excB" aria-pressed="${V.excOn}">Excused${nExc?` (${nExc})`:''}</button>`:'')+
-    chips.map(c=>`<button class="chip ${V.meet===c.key?'on':''}" data-m="${c.key}">${esc(c.label)}</button>`).join('');
-  $('meets').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{V.meet=b.dataset.m;save('meet',V.meet);V.open=null;render();});
+    chips.map(c=>`<button class="chip ${(c.key==='all'?V.meet==='all':V.meet!=='all'&&inMeet(V.meet,c.key))?'on':''}" data-m="${c.key}" aria-pressed="${c.key==='all'?V.meet==='all':V.meet!=='all'&&inMeet(V.meet,c.key)}">${esc(c.label)}</button>`).join('');
+  // tap months to add or remove them; Season shows everything
+  $('meets').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{
+    const k=b.dataset.m;
+    if(k==='all') V.meet='all';
+    else {
+      const cur=V.meet==='all'?[]:V.meet.split(',');
+      const next=cur.includes(k)?cur.filter(x=>x!==k):cur.concat(k);
+      const order=ms.map(m=>m.key);
+      V.meet=next.length&&next.length<order.length?next.sort((a,b)=>order.indexOf(a)-order.indexOf(b)).join(','):'all';
+    }
+    save('meet',V.meet);V.open=null;render();
+  });
   $('oursB').onclick=()=>{V.ours=!V.ours;save('ours',V.ours);V.open=null;render();};
   if($('excB')) $('excB').onclick=()=>{V.excOn=!V.excOn;save('excOn',V.excOn);render();};
   const n=quizzesIn(V.meet).length;
-  $('subTxt').textContent=`Midland · ${V.meet==='all'?`${ms.length} meet${ms.length===1?'':'s'}`:(MONTH_NAME[V.meet]||V.meet)+' meet'} · ${n} quizzes`;
+  const picked=V.meet==='all'?[]:V.meet.split(',');
+  $('subTxt').textContent=`Midland · ${V.meet==='all'?`${ms.length} meet${ms.length===1?'':'s'}`:picked.map(m=>MONTH_NAME[m]||m).join(' + ')+(picked.length>1?' meets':' meet')} · ${n} quizzes`;
 }
 function renderSort(){
   const S=V.tab==='q'?SORTS_Q:SORTS_T, cur=V.tab==='q'?V.sortQ:V.sortT;
