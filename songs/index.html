@@ -1745,12 +1745,13 @@ function drawAurora(now){
   const B=[[.28+.16*Math.sin(t*.11),.22+.14*Math.cos(t*.13),.8],[.78+.12*Math.sin(t*.09+2),.42+.16*Math.sin(t*.1+1),.85],[.45+.22*Math.cos(t*.08+4),.95+.1*Math.sin(t*.12+3),.9]];
   B.forEach((b,i)=>{ const R=b[2]*Math.max(w,h); const g=x.createRadialGradient(b[0]*w,b[1]*h,0,b[0]*w,b[1]*h,R); g.addColorStop(0,AUR.cols[i].replace(')',' / .62)')); g.addColorStop(.55,AUR.cols[i].replace(')',' / .18)')); g.addColorStop(1,AUR.cols[i].replace(')',' / 0)')); x.fillStyle=g; x.fillRect(0,0,w,h); });
 }
-/* one clock for the open player: progress, lit words and the glow all move on the same frame, about 30 times a second
-   (a 4px bar or a soft glow can't look any smoother at 60, and every extra frame costs the laptop). With the player shut it's a few quiet checks a second, so the page can sleep. */
+/* one clock for the player: progress, lit words and the glow all move on the same frame, about 30 times a second
+   (a 4px bar or a soft glow can't look any smoother at 60, and every extra frame costs the laptop). While a song plays with the
+   player shut it still runs at that pace so the mini bar's line glides; with nothing playing it's a few quiet checks a second. */
 (function clock(){ let k=0; (function f(now){ k++; const vis=!document.hidden, open=vis&&np.classList.contains('open'), on=vis&&song&&!audio.paused;
   if(on){ updateTime(); if(open){ updateVerse(); updateLyrics(); } }
   if(open&&!np.classList.contains('anim')&&!np.classList.contains('drag')&&!reduce&&(on||k%2===0)) drawAurora(now||performance.now());
-  setTimeout(()=>requestAnimationFrame(f),open?28:(on?120:350)); })(performance.now()); })();
+  setTimeout(()=>requestAnimationFrame(f),open||on?28:350); })(performance.now()); })();
 let npAnimT=0; function npMoving(){ np.classList.add('anim'); clearTimeout(npAnimT); npAnimT=setTimeout(()=>np.classList.remove('anim'),620); }
 np.addEventListener('transitionend',e=>{ if(e.target===np&&e.propertyName==='transform'){ clearTimeout(npAnimT); np.classList.remove('anim'); } });
 // only one cover flies at a time: starting a new flight lands any earlier one at once, so a page closed mid-open never leaves a cover hanging
@@ -1799,8 +1800,9 @@ function glassMorph(opening,done,scrub){
       const cs=getComputedStyle(np), cg=getComputedStyle(g), fromNp={transform:cs.transform,opacity:cs.opacity}, fromG={transform:cg.transform,opacity:cg.opacity};
       const bgFrom=BG.map(([el])=>{ const c=getComputedStyle(el); return {transform:c.transform,opacity:c.opacity}; });
       let left; if(!legs){ if(!scrub) prog=Math.max(0,Math.min(1,(ga.currentTime||0)/D)); left=(toOpen===opening)?1-prog:prog; ga.onfinish=null; all.forEach(a=>a.cancel()); } else { left=.6; legs.forEach(a=>a.cancel()); }
-      // a quick flick lands sooner than a gentle let-go, within reason
-      let dur=Math.max(260,Math.round(D*left)); if(vel>0) dur=Math.max(220,Math.min(dur,Math.round(left/vel*1.15)));
+      // always the same calm pace: the time left matches the distance left, and never under 0.42s,
+      // so a quick flick or a tap mid-move can't make it snap
+      const dur=Math.max(420,Math.round(D*left));
       const endNp=toOpen?{transform:npFull,opacity:1}:{transform:npSmall,opacity:0}, endG=toOpen?{...sheet,opacity:0}:{...pill,opacity:1};
       const a1=np.animate([fromNp,endNp],{duration:dur,easing:E,fill:'forwards'}), a2=g.animate([fromG,endG],{duration:dur,easing:E,fill:'forwards'});
       const a3=BG.map(([el,a,b],k)=>el.animate([bgFrom[k],{...(toOpen?b:a)}],{duration:dur,easing:E,fill:'forwards'}));
